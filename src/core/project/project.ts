@@ -679,6 +679,14 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     reflow: z.boolean().default(true),
   }),
   z.object({
+    type: z.literal('plugin'),
+    at,
+    /** Which of the project's own plugins draws this, by its namespaced id. */
+    use: z.string(),
+    /** Whatever that plugin reads; it is the plugin's job to check its own. */
+    props: z.record(z.string(), z.unknown()).default({}),
+  }),
+  z.strictObject({
     type: z.literal('stage3d'),
     at,
     camera: Stage3dCameraSchema.prefault({}),
@@ -884,6 +892,25 @@ export const ProjectSchema = z
     captionStyle: z.enum(['lines', 'words']).default('lines'),
     /** Seconds of picture kept after a scene's voice ends, before the next scene. */
     pauseSeconds: z.number().min(0).max(5).default(1.3),
+    /**
+     * Blocks this project brings with it.
+     *
+     * The script is code, and projects get shared, so none of it runs until the
+     * user trusts the project — the same gate custom scenes already pass, and the
+     * same hash, so a pulled change asks again.
+     */
+    plugins: z
+      .array(
+        z.strictObject({
+          /** A namespaced id, as every registered name needs: `myorg/gauge`. */
+          use: z.string(),
+          /** The plugin API it was written against; a mismatch is refused. */
+          api: z.number().int().positive(),
+          /** Module source exporting a block: `export function mount(root, b, ctx)`. */
+          script: z.string(),
+        }),
+      )
+      .default([]),
     scenes: z.array(SceneSchema).min(1),
   })
   .superRefine((p, ctx) => {

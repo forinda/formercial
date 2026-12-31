@@ -20,10 +20,24 @@ export function defaultTrustFile(): string {
   return join(config, 'formercial', 'trust.json')
 }
 
+/**
+ * A hash of every piece of code a project carries, or null if it carries none.
+ *
+ * Custom scenes and plugins both run in the page, so both are covered here. A
+ * plugin added or changed moves the hash, so the project needs trusting again:
+ * it must not be possible to inherit a trust decision made about different code.
+ */
 export function customHash(project: Project): string | null {
   const custom = project.scenes.filter((s) => s.kind === 'custom')
-  if (custom.length === 0) return null
-  const code = custom.map((s) => (s.kind === 'custom' ? [s.id, s.html, s.css, s.script] : []))
+  const plugins = project.plugins ?? []
+  if (custom.length === 0 && plugins.length === 0) return null
+  const scenes = custom.map((s) => (s.kind === 'custom' ? [s.id, s.html, s.css, s.script] : []))
+  // A project with no plugins hashes exactly as it did before they existed, so
+  // nobody is asked to trust again for a feature they are not using.
+  const code =
+    plugins.length === 0
+      ? scenes
+      : { scenes, plugins: plugins.map((p) => [p.use, p.api, p.script]) }
   return createHash('sha256').update(JSON.stringify(code)).digest('hex')
 }
 

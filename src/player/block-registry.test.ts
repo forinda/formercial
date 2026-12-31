@@ -4,6 +4,9 @@ import { type BlockDef, blockDef, blockDefs, defineBlock, registerBlock } from '
 
 /** Stated here rather than read back from the registry, so a change has to be meant. */
 const BUILT_IN = [
+  // Stands in for a block the project carries itself; the player swaps in the
+  // project's own when it has one.
+  'plugin',
   'eyebrow',
   'headline',
   'text',
@@ -28,7 +31,7 @@ const BUILT_IN = [
 describe('the block registry', () => {
   let gauge: BlockDef<never>
 
-  test('it holds exactly the nineteen built-in types', () => {
+  test('it holds exactly the twenty built-in types', () => {
     expect(
       blockDefs()
         .map((d) => d.type)
