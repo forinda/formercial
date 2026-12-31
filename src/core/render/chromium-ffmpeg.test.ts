@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -17,10 +17,11 @@ import type { RenderJob } from './driver'
 // scene b starts when the URL asks for one.
 const PAGE = `<!doctype html><body style="margin:0"><div id="n" style="font:40px sans-serif;color:#fff">0</div><script>
 const fail = location.search.includes('fail')
+const solid = location.search.includes('solid')
 let t = 0
 window.formercial = {
   ready: document.fonts.ready.then(() => {}),
-  frame(x) { t = x; document.body.style.background = 'hsl(' + Math.round(x * 90) + ',60%,40%)'; n.textContent = x.toFixed(2) },
+  frame(x) { t = x; document.body.style.background = solid ? '#0d2226' : 'hsl(' + Math.round(x * 90) + ',60%,40%)'; n.textContent = solid ? '' : x.toFixed(2) },
   errors() { return fail && t >= 1 ? { b: 'boom' } : {} },
 }
 </script></body>`
@@ -103,6 +104,61 @@ describe('chromium-ffmpeg', () => {
     )
     expect(Math.abs(duration - j.timeline.total)).toBeLessThan(0.15)
     expect(existsSync(join(dir, out.srt))).toBe(true)
+
+    // Tagged BT.709, and carrying all four. swscale converts RGB to YUV with a
+    // BT.601 matrix by default and writes nothing, while a player at this size
+    // assumes 709: untagged means every frame is slightly the wrong colour.
+    // ffprobe prints these in its own order, so sort rather than depend on it.
+    expect(
+      probe('stream=color_primaries,color_transfer,color_space,color_range').split(',').sort(),
+    ).toEqual(['bt709', 'bt709', 'bt709', 'tv'])
+
+    // One pass: the picture is never written to a file of its own and read back
+    // to have sound put under it.
+    expect(existsSync(join(dir, out.mp4.replace(/\.mp4$/, '.picture.mp4')))).toBe(false)
+
+    // faststart: the moov atom is ahead of the media, so a browser or a
+    // platform preview can start playing without fetching the whole file.
+    const head = readFileSync(join(dir, out.mp4)).subarray(0, 4096).toString('latin1')
+    expect(head.indexOf('moov')).toBeGreaterThan(-1)
+    expect(head.indexOf('moov')).toBeLessThan(
+      head.indexOf('mdat') === -1 ? 4096 : head.indexOf('mdat'),
+    )
+  }, 60_000)
+
+  test('the picture is converted with the matrix it is tagged with', async (ctx) => {
+    if (!ready) return ctx.skip()
+    // Tagging alone is not the fix and this is what tells them apart: a stream
+    // converted with swscale's BT.601 default but labelled BT.709 passes every
+    // check on its tags and is still the wrong colour — now confidently so.
+    // So read a pixel back the way a player would, through the tags.
+    const dir = mkdtempSync(join(tmpdir(), 'formercial-test-'))
+    const out = await chromiumFfmpeg.render(job(dir, `${base}?solid=1`), dir, () => {})
+    const rgb = execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-i',
+      join(dir, out.mp4),
+      '-frames:v',
+      '1',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgb24',
+      '-vf',
+      'crop=2:2:400:900',
+      '-',
+    ])
+    const [r, g, b] = [rgb[0]!, rgb[1]!, rgb[2]!]
+    // #0d2226 is (13,34,38). Converted as 601 and read back as 709 it lands
+    // near (9,30,39) — several units out on red, which is what the audit saw.
+    for (const [name, got, want] of [
+      ['red', r, 0x0d],
+      ['green', g, 0x22],
+      ['blue', b, 0x26],
+    ] as const) {
+      expect(Math.abs(got - want), `${name}: ${r},${g},${b}`).toBeLessThanOrEqual(2)
+    }
   }, 60_000)
 
   test('burned-in captions keep the srt away from players that auto-load it', async (ctx) => {

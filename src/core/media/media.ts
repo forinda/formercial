@@ -10,20 +10,39 @@ export function runInBackground(child: ChildProcess): void {
   }
 }
 
-/** Run a tool to completion; reject with its stderr when it fails or is missing. */
-export function run(cmd: string, args: string[]): Promise<string> {
+/**
+ * Run a tool to completion; reject with its stderr when it fails or is missing.
+ *
+ * With a signal, the child is killed when it aborts. A mux of a long video is
+ * minutes of work, and without this a shutdown waits out every second of it.
+ */
+export function run(cmd: string, args: string[], signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason as Error)
     const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
     let err = ''
+    let aborted = false
+    const stop = () => {
+      aborted = true
+      child.kill()
+    }
+    signal?.addEventListener('abort', stop, { once: true })
+    const done = () => signal?.removeEventListener('abort', stop)
     child.stdout.on('data', (d) => (out += d))
     child.stderr.on('data', (d) => (err += d))
-    child.on('error', (e) => reject(e))
-    child.on('close', (code) =>
+    child.on('error', (e) => {
+      done()
+      reject(e)
+    })
+    child.on('close', (code) => {
+      done()
+      // A killed child reports the signal, not the abort: say what happened.
+      if (aborted) return reject(signal?.reason ?? new Error(`${cmd} was stopped`))
       code === 0
         ? resolve(out)
-        : reject(new Error(`${cmd} exited ${code}: ${err.trim().slice(-500)}`)),
-    )
+        : reject(new Error(`${cmd} exited ${code}: ${err.trim().slice(-500)}`))
+    })
   })
 }
 
