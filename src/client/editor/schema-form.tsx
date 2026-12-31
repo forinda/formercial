@@ -15,7 +15,7 @@ import { z } from 'zod'
 import { Input } from '@/client/components/ui/input'
 import { Select } from '@/client/components/ui/select'
 import { Textarea } from '@/client/components/ui/textarea'
-import { Field } from './field'
+import { Field, JsonField } from './field'
 
 type Json = { type?: string; enum?: unknown[]; items?: Json; description?: string }
 type Shape = { properties?: Record<string, Json>; required?: string[] }
@@ -66,22 +66,33 @@ export function SchemaForm({
         const label = labelFor(key)
         const current = value[key]
 
-        if (field.enum)
+        if (field.enum) {
+          // By position, not by text. A numeric enum reaches here as [1, 2], and
+          // a select hands back "2" — which its own schema then rejects, so the
+          // project would fail to save. The index keeps each value's own type,
+          // for numbers, strings and a mix of both.
+          const options = field.enum
           return (
             <Field id={at} key={key} label={label}>
               <Select
                 id={at}
-                value={String(current ?? '')}
-                onChange={(e) => onChange({ [key]: e.target.value })}
+                value={String(
+                  Math.max(
+                    0,
+                    options.findIndex((o) => o === current),
+                  ),
+                )}
+                onChange={(e) => onChange({ [key]: options[Number(e.target.value)] })}
               >
-                {field.enum.map((option) => (
-                  <option key={String(option)} value={String(option)}>
+                {options.map((option, i) => (
+                  <option key={String(option)} value={String(i)}>
                     {String(option)}
                   </option>
                 ))}
               </Select>
             </Field>
           )
+        }
 
         if (field.type === 'number' || field.type === 'integer')
           return (
@@ -122,39 +133,45 @@ export function SchemaForm({
             </Field>
           )
 
-        if (field.type === 'array' && field.items?.type === 'string')
+        // One per line reads well, but only while no item contains a newline:
+        // ["a\nb"] and ["a", "b"] would look the same, and editing the text would
+        // split the original item in two. Such a value falls through to JSON.
+        const lineEditable =
+          field.type === 'array' &&
+          field.items?.type === 'string' &&
+          (!Array.isArray(current) || (current as string[]).every((v) => !String(v).includes('\n')))
+
+        if (lineEditable)
           return (
             <Field id={at} key={key} label={`${label} (one per line)`}>
               <Textarea
                 id={at}
                 rows={4}
                 value={Array.isArray(current) ? (current as string[]).join('\n') : ''}
-                onChange={(e) => onChange({ [key]: e.target.value.split('\n') })}
+                // An empty box is an empty list, not a list holding one empty
+                // string: "".split("\n") is [""], which the schema accepts.
+                onChange={(e) =>
+                  onChange({ [key]: e.target.value === '' ? [] : e.target.value.split('\n') })
+                }
               />
             </Field>
           )
 
-        // Anything deeper — a nested object, a list of objects — as JSON. Plain,
-        // but editable, and it says what went in rather than dropping the field.
+        // Anything deeper — a nested object, a list of objects — as JSON, through
+        // the editor's own JSON field rather than a second one written here. It
+        // checks what is typed against that field's schema, shows why a value is
+        // refused, and follows an undo or a restore instead of keeping a stale
+        // draft on screen.
         return (
-          <Field id={at} key={key} label={`${label} (JSON)`}>
-            <Textarea
-              id={at}
-              rows={3}
-              className="font-mono text-xs"
-              defaultValue={current === undefined ? '' : JSON.stringify(current)}
-              onChange={(e) => {
-                try {
-                  onChange({
-                    [key]: e.target.value === '' ? undefined : JSON.parse(e.target.value),
-                  })
-                } catch {
-                  // Mid-typing JSON is not valid JSON; keep the last good value
-                  // rather than wiping the field on every keystroke.
-                }
-              }}
-            />
-          </Field>
+          <JsonField
+            id={at}
+            key={key}
+            label={`${label} (JSON)`}
+            value={current}
+            schema={schema.shape[key] as z.ZodType<unknown>}
+            empty={undefined}
+            onChange={(v) => onChange({ [key]: v })}
+          />
         )
       })}
     </>
