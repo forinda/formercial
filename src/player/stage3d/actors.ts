@@ -1,0 +1,57 @@
+// The actor registry: what each kind of thing on a 3D stage is made of.
+//
+// Deliberately free of any Three.js import at runtime — only its types, which are
+// erased. src/actors.config.ts is read when the app boots, on the server as well
+// as in the browser, and Three.js is large enough that stage.ts is loaded on
+// demand. So a plugin's `build` is handed the library instead of importing it,
+// which also means every actor draws with the one instance the stage uses.
+import type * as THREE from 'three'
+import type { z } from 'zod'
+import { registerActorSchema } from '@/core/project/project'
+import type { BlockCtx } from '../blocks'
+import type { ActorState, Stage3d } from './timeline'
+
+export type Actor = Stage3d['actors'][number]
+export type Built = {
+  root: THREE.Object3D
+  /** Where the actor is at this moment. Only stageAt decides that; see below. */
+  update?(s: ActorState): void
+  /** Drives a loaded model's own animation clips, and names the ones it has. */
+  mixer?: { pose(clip: ActorState['clip']): void; names(): string[] }
+}
+
+/**
+ * Makes the objects for one actor. It may create whatever it likes, but it must
+ * not decide where anything is at time `t`: that is `stageAt`'s job alone, read
+ * back through `update`. An actor that moves itself here, or keeps a position
+ * between frames, breaks the promise that any frame can be drawn in any order.
+ */
+export type ActorBuild = (
+  actor: Actor,
+  ctx: BlockCtx,
+  three: typeof THREE,
+) => Built | Promise<Built>
+
+const BUILDERS = new Map<string, ActorBuild>()
+
+export function registerActorBuilder(kind: string, build: ActorBuild) {
+  if (BUILDERS.has(kind)) throw new Error(`two actors are named "${kind}"`)
+  BUILDERS.set(kind, build)
+}
+
+export const actorBuilder = (kind: string) => BUILDERS.get(kind)
+
+/**
+ * One actor, declared once: the shape a project writes and the objects it makes.
+ * The schema is registered straight away, because projects are read before the
+ * stage ever loads; the builder waits in the map until something draws it.
+ */
+export function defineActor<S extends z.ZodObject>(spec: {
+  kind: string
+  schema: S
+  build: ActorBuild
+}) {
+  registerActorSchema(spec.schema)
+  registerActorBuilder(spec.kind, spec.build)
+  return spec
+}

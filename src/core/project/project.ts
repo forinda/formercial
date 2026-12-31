@@ -245,7 +245,7 @@ const surface = {
   glow: z.number().min(0).default(0),
 }
 const positive = z.number().positive()
-const ActorSchema = z.discriminatedUnion('kind', [
+const BUILT_IN_ACTORS = z.discriminatedUnion('kind', [
   z.strictObject({
     ...actorBase,
     ...surface,
@@ -323,6 +323,37 @@ const ActorSchema = z.discriminatedUnion('kind', [
       .refine((p) => !p.includes('..'), 'a model path stays inside media/'),
   }),
 ])
+
+/**
+ * The actor kinds this build knows: the thirteen above, plus whatever a plugin
+ * registers. The union is composed from this list rather than written out.
+ *
+ * The schema half of an actor has to be eager, because a project is read long
+ * before the 3D runtime loads; only the half that builds geometry is lazy. That
+ * is why defineActor registers in two places from one declaration.
+ */
+const ACTOR_VARIANTS: z.ZodObject[] = [...BUILT_IN_ACTORS.options]
+
+/**
+ * Registration has to finish before the first project is read: zod memoises what
+ * `z.lazy` returns, so a kind added afterwards would be ignored in silence.
+ * Sealing on first use makes that an error instead of a mystery.
+ */
+let sealed = false
+export function registerActorSchema(variant: z.ZodObject) {
+  if (sealed) throw new Error('actor kinds are settled once a project has been read')
+  ACTOR_VARIANTS.push(variant)
+}
+
+/**
+ * Typed as the built-in union: a registered kind is structurally unknown here, so
+ * anything reading an actor by `kind` treats it as one of the thirteen and falls
+ * through to a default. `actorCost` and the stage builder both do that already.
+ */
+const ActorSchema = z.lazy(() => {
+  sealed = true
+  return z.discriminatedUnion('kind', ACTOR_VARIANTS as never)
+}) as z.ZodType<z.output<typeof BUILT_IN_ACTORS>, z.input<typeof BUILT_IN_ACTORS>>
 const Stage3dActionSchema = z.strictObject({
   /** Seconds into the block. */
   at: z.number().min(0),
@@ -747,7 +778,7 @@ export const LATHE_MAX_SAMPLES = 512
 /** Textures and canvases cost memory too, so they count as this many vertices. */
 const LABEL_COST = 20_000
 const STAGE_COST = 50_000
-function actorCost(a: z.output<typeof ActorSchema>) {
+function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
   if (a.kind === 'lathe') {
     const label = a.label ? LABEL_COST : 0
     return Math.min(a.profile.length * 12, LATHE_MAX_SAMPLES) * 129 + label

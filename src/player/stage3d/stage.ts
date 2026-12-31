@@ -6,12 +6,12 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { LATHE_MAX_SAMPLES } from '@/core/project/project'
 import type { BlockCtx } from '../blocks'
+import { type Built, actorBuilder, registerActorBuilder } from './actors'
 import { modelMayLoad } from './model-url'
 import { CLIPS, makePerson } from './person'
 import { clipProblem, stageAt, stageProblems, type ActorState, type Stage3d } from './timeline'
 
 type Actor = Stage3d['actors'][number]
-type Built = { root: THREE.Object3D; update?(s: ActorState): void; mixer?: Animator }
 type Surface = { color: string; rough: number; metal: number; coat: number; glow: number }
 
 // Browsers allow few WebGL contexts, and a project can have many 3D scenes, so
@@ -344,45 +344,47 @@ async function buildModel(a: Extract<Actor, { kind: 'model' }>, ctx: BlockCtx): 
   }
 }
 
-function buildActor(a: Actor, ctx: BlockCtx): Built | Promise<Built> {
-  const { display, body } = ctx.theme.fonts
+/** Registers one built-in, keeping its own variant's type inside the body. */
+function forKind<K extends Actor['kind']>(
+  kind: K,
+  build: (a: Extract<Actor, { kind: K }>, ctx: BlockCtx) => Built | Promise<Built>,
+) {
+  registerActorBuilder(kind, (a, ctx) => build(a as Extract<Actor, { kind: K }>, ctx))
+}
+
+/** A single mesh on its own group, which is what the five primitives come to. */
+function solid(geometry: THREE.BufferGeometry, a: Surface): Built {
   const root = new THREE.Group()
-  switch (a.kind) {
-    case 'box':
-      mesh(root, new THREE.BoxGeometry(...a.size), surface(a))
-      return { root }
-    case 'cylinder':
-      mesh(root, new THREE.CylinderGeometry(a.radius, a.radius, a.height, 48), surface(a))
-      return { root }
-    case 'cone':
-      mesh(root, new THREE.ConeGeometry(a.radius, a.height, 32), surface(a))
-      return { root }
-    case 'sphere':
-      mesh(root, new THREE.SphereGeometry(a.radius, 32, 24), surface(a))
-      return { root }
-    case 'disc': {
-      const d = mesh(root, new THREE.CircleGeometry(a.radius, 64), surface(a))
-      d.rotation.x = -Math.PI / 2
-      d.castShadow = false
-      return { root }
-    }
-    case 'lathe':
-      return buildLathe(a, display, body)
-    case 'road':
-      return buildRoad(a)
-    case 'building':
-      return buildBuilding(a, display)
-    case 'car':
-      return buildCar(a.color)
-    case 'person':
-      return buildPerson(a)
-    case 'tree':
-      return buildTree()
-    case 'lamp':
-      return buildLamp()
-    case 'model':
-      return buildModel(a, ctx)
-  }
+  mesh(root, geometry, surface(a))
+  return { root }
+}
+
+forKind('box', (a) => solid(new THREE.BoxGeometry(...a.size), a))
+forKind('cylinder', (a) => solid(new THREE.CylinderGeometry(a.radius, a.radius, a.height, 48), a))
+forKind('cone', (a) => solid(new THREE.ConeGeometry(a.radius, a.height, 32), a))
+forKind('sphere', (a) => solid(new THREE.SphereGeometry(a.radius, 32, 24), a))
+forKind('disc', (a) => {
+  const root = new THREE.Group()
+  const d = mesh(root, new THREE.CircleGeometry(a.radius, 64), surface(a))
+  d.rotation.x = -Math.PI / 2
+  d.castShadow = false
+  return { root }
+})
+forKind('lathe', (a, ctx) => buildLathe(a, ctx.theme.fonts.display, ctx.theme.fonts.body))
+forKind('road', (a) => buildRoad(a))
+forKind('building', (a, ctx) => buildBuilding(a, ctx.theme.fonts.display))
+forKind('car', (a) => buildCar(a.color))
+forKind('person', (a) => buildPerson(a))
+forKind('tree', () => buildTree())
+forKind('lamp', () => buildLamp())
+forKind('model', (a, ctx) => buildModel(a, ctx))
+
+function buildActor(a: Actor, ctx: BlockCtx): Built | Promise<Built> {
+  const build = actorBuilder(a.kind)
+  // The schema would have refused an unregistered kind, so this means a plugin
+  // registered a shape and no builder. Better said here than drawn as nothing.
+  if (!build) throw new Error(`the actor kind "${a.kind}" has no builder`)
+  return build(a, ctx, THREE)
 }
 
 function lightWorld(
