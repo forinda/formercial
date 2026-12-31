@@ -22,6 +22,7 @@ describe('FormercialSettings', () => {
       FORMERCIAL_FPS: '24',
       FORMERCIAL_DRIVER: 'chromium-nvenc',
       FORMERCIAL_RENDER: 'true',
+      FORMERCIAL_SUBFRAMES: '2',
     })
     expect(s).toEqual({
       projects: '/work/ads',
@@ -30,12 +31,20 @@ describe('FormercialSettings', () => {
       fps: 24,
       driver: 'chromium-nvenc',
       render: true,
+      subframes: 2,
     })
   })
 
   test('a bad frame rate names the variable', () => {
     expect(() => load({ FORMERCIAL_FPS: 'abc' })).toThrow(/FORMERCIAL_FPS/)
     expect(() => load({ FORMERCIAL_FPS: '500' })).toThrow(/FORMERCIAL_FPS/)
+  })
+
+  test('a shutter outside the range names the variable', () => {
+    // Each step multiplies the capture time, so the ceiling is deliberate.
+    expect(() => load({ FORMERCIAL_SUBFRAMES: '0' })).toThrow(/FORMERCIAL_SUBFRAMES/)
+    expect(() => load({ FORMERCIAL_SUBFRAMES: '9' })).toThrow(/FORMERCIAL_SUBFRAMES/)
+    expect(load({ FORMERCIAL_SUBFRAMES: '8' }).subframes).toBe(8)
   })
 
   test('lists its variables', () => {
@@ -45,6 +54,7 @@ describe('FormercialSettings', () => {
       'FORMERCIAL_HISTORY_FILE',
       'FORMERCIAL_PROJECTS',
       'FORMERCIAL_RENDER',
+      'FORMERCIAL_SUBFRAMES',
       'FORMERCIAL_TRUST_FILE',
       'FORMERCIAL_VOICE',
     ])

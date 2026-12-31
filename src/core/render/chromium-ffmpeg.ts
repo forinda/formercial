@@ -169,7 +169,12 @@ export const chromiumDriver = ({
   async render(job, dir, progress, signal) {
     const [width, height] = FORMATS[job.format]
     const total = Math.min(job.timeline.total, job.seconds ?? Infinity)
-    const frames = Math.round(total * job.fps)
+    // The shutter: capture `sub` times per delivered frame and let ffmpeg
+    // average each group back down. The page is sampled at the finer rate and
+    // knows nothing about it, because a frame is a pure function of its time.
+    const sub = Math.max(1, Math.round(job.subframes ?? 1))
+    const rate = job.fps * sub
+    const frames = Math.round(total * rate)
     // Local time repeats when clocks go back, and two renders can share a second: never overwrite one.
     const base = `renders/${job.format.replace(':', 'x')}-${stamp()}`
     let name = base
@@ -194,6 +199,9 @@ export const chromiumDriver = ({
         overlap: bed!.overlap,
       },
     )
+    // tmix averages each group of `sub` frames and fps= keeps one per group, so
+    // a delivered frame covers the whole interval instead of one instant of it.
+    const shutter = sub > 1 ? `tmix=frames=${sub},fps=${job.fps},` : ''
     const inputs: string[] = [
       // Local inputs only, so a crafted upload cannot make ffmpeg fetch
       // anything. "fd" is needed as well now: frames arrive on stdin, which
@@ -203,7 +211,7 @@ export const chromiumDriver = ({
       '-f',
       'image2pipe',
       '-framerate',
-      String(job.fps),
+      String(rate),
       '-i',
       '-',
       ...clips.flatMap((c) => ['-i', join(dir, c)]),
@@ -218,7 +226,7 @@ export const chromiumDriver = ({
     }
     inputs.push(...musicInputs)
 
-    const segments = segmentCount(frames, job.fps)
+    const segments = segmentCount(frames, rate)
     let done = 0
     const onFrame = () => {
       done++
@@ -237,7 +245,7 @@ export const chromiumDriver = ({
         // at this size, so without out_color_matrix the colour is quietly
         // wrong in every frame.
         '-filter_complex',
-        `${graph.filter};[0:v]scale=out_color_matrix=bt709:out_range=tv[vout]`,
+        `${graph.filter};[0:v]${shutter}scale=out_color_matrix=bt709:out_range=tv[vout]`,
         '-map',
         '[vout]',
         '-map',
@@ -260,7 +268,7 @@ export const chromiumDriver = ({
           url: job.renderUrl,
           width,
           height,
-          fps: job.fps,
+          fps: rate,
           from: 0,
           to: frames,
           encoder,
@@ -280,8 +288,12 @@ export const chromiumDriver = ({
       // share SPS/PPS and concat can copy them rather than encode again. -g
       // and -sc_threshold pin the keyframes: without them a segment can open
       // on a frame the next one does not expect.
-      const edges = Array.from({ length: segments + 1 }, (_, i) =>
-        Math.round((i * frames) / segments),
+      // Every edge lands on a multiple of `sub`, so each segment holds whole
+      // shutter groups. A segment ending mid-group would shift the decimation
+      // phase of the next one and the seam would drift by a fraction of a frame.
+      const edges = Array.from(
+        { length: segments + 1 },
+        (_, i) => Math.round((i * frames) / segments / sub) * sub,
       )
       const parts = edges.slice(0, -1).map((_, i) => join(dir, `${name}.part${i}.mp4`))
       const encoders = parts.map((part) =>
@@ -294,11 +306,11 @@ export const chromiumDriver = ({
           '-f',
           'image2pipe',
           '-framerate',
-          String(job.fps),
+          String(rate),
           '-i',
           '-',
           '-vf',
-          'scale=out_color_matrix=bt709:out_range=tv',
+          `${shutter}scale=out_color_matrix=bt709:out_range=tv`,
           ...video,
           '-g',
           String(job.fps),
@@ -317,7 +329,7 @@ export const chromiumDriver = ({
               url: job.renderUrl,
               width,
               height,
-              fps: job.fps,
+              fps: rate,
               from: edges[i]!,
               to: edges[i + 1]!,
               encoder,
