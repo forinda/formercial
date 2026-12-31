@@ -134,13 +134,38 @@ describe('tool jobs over HTTP', () => {
     jobs.status(left).createdAt -= 11 * 60_000
     await jobs.sweep()
     await http.get(`/api/v1/tools/jobs/${left}`).expect(404)
+  })
 
-    // One that ran is kept for its hour, and can't be dropped while it runs.
-    const ran = await make()
+  test('a job cannot be dropped while it runs, and is kept for its hour once it has', async () => {
+    // The job is held inside run() until this test lets go, so the drop below is
+    // refused by the guard rather than by luck. `shout` finishes in milliseconds,
+    // and asserting against it meant the 400 only arrived when the request beat
+    // the job — which on a loaded machine it did not. See #191.
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const slow = defineTool<{ fail: boolean }>({
+      ...shout,
+      async run(ctx) {
+        await held
+        return shout.run(ctx)
+      },
+    })
+    const { http, jobs } = await boot([slow])
+    const ran = (await http.post('/api/v1/tools/shout/jobs').send({ options: {} }).expect(201)).body
+      .id
     await upload(http, ran, 'a.pdf', PDF).expect(200)
     await http.post(`/api/v1/tools/jobs/${ran}/start`).expect(200)
+
+    expect(['queued', 'running']).toContain(jobs.status(ran).state)
     await http.delete(`/api/v1/tools/jobs/${ran}`).expect(400)
+
+    release()
     await jobs.idle()
+    expect(jobs.status(ran).state).toBe('done')
+
+    // Having run, it is kept the full hour, where one left waiting would be gone.
     jobs.status(ran).createdAt -= 11 * 60_000
     await jobs.sweep()
     await http.get(`/api/v1/tools/jobs/${ran}`).expect(200)
