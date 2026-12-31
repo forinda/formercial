@@ -24,6 +24,13 @@ export interface BlockDef<B extends Block> {
   type: B['type']
   needs(b: B): number
   mount(root: HTMLElement, b: B, ctx: BlockCtx): (local: number) => void
+  /**
+   * This block's own rules, added after the scene's shared ones. Rules that
+   * really are shared — `.code, .term, .tree`, or the ones a `run` applies to the
+   * blocks nested inside it — stay in SCENE_CSS, because they belong to no single
+   * block and moving them would be a lie about who owns them.
+   */
+  css?: string
   /** Fills the whole scene behind the other blocks, instead of taking a place in the stack. */
   bleed?: true
 }
@@ -710,11 +717,18 @@ function codeRing(text: HTMLElement) {
 export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
   eyebrow: defineBlock({
     type: 'eyebrow',
+    css: `
+.eyebrow { font-family: var(--mono); font-size: calc(1.25 * var(--u)); letter-spacing: .14em; text-transform: uppercase; color: var(--accent) }
+`,
     needs: (b) => (b.at ?? 0) + REVEAL,
     mount: (root, b) => (root.append(el('div', 'eyebrow', esc(b.text))), () => {}),
   }),
   headline: defineBlock({
     type: 'headline',
+    css: `
+.headline { font-family: var(--display); font-weight: 800; font-size: calc(3.9 * var(--u)); line-height: 1.05; letter-spacing: -0.02em; margin: 0; text-wrap: balance }
+.headline em { font-style: normal; color: var(--accent) }
+`,
     needs: (b) => (b.at ?? 0) + REVEAL,
     mount(root, b) {
       const text = esc(b.text)
@@ -1352,6 +1366,9 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
   }),
   stage3d: defineBlock({
     type: 'stage3d',
+    css: `
+.stage3d { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; display: block }
+`,
     bleed: true,
     needs: (b) => (b.at ?? 0) + stage3dLength(b),
     mount(root, b, ctx) {
@@ -1415,3 +1432,10 @@ export function registerBlock(def: BlockDef<Block>) {
 
 /** What draws this block type, registered or built in. */
 export const blockDef = (type: string) => BY_TYPE.get(type)
+
+/** Every registered block's own rules, in the order the blocks were registered. */
+export const blockCss = () =>
+  [...BY_TYPE.values()]
+    .map((d) => d.css ?? '')
+    .filter(Boolean)
+    .join('\n')

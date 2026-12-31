@@ -5,7 +5,7 @@ import { TWO_TALL_LINES, captionChunks } from '@/core/media/caption-chunks'
 import { fontFaceCss } from '@/core/assets/fonts'
 import { FORMATS, type Format, type Project, type Scene } from '@/core/project/project'
 import type { Timeline, TimelineScene } from '@/core/project/timeline'
-import { type BlockCtx, type BlockDef, blockDef, reveal } from './blocks'
+import { type BlockCtx, type BlockDef, blockCss, blockDef, reveal } from './blocks'
 import { compileDraw } from './custom'
 import { esc } from './highlight'
 import { SCENE_CSS, STAGE_CSS, UNIT, boxColors } from './styles'
@@ -44,6 +44,10 @@ export function sceneNeeds(scene: Scene, read = 1): number {
     b.blocks.map((block) => (defOf(block.type).needs as (x: typeof block) => number)(block))
   return Math.max(...needs(scene)) + read
 }
+
+/** The scene's shared rules plus every registered block's own, built when asked
+ * so a block registered at boot is in it. */
+const sheet = () => `${SCENE_CSS}\n${blockCss()}`
 
 const round = (x: number) => Math.round(x * 1000) / 1000
 
@@ -142,7 +146,7 @@ export function createPlayer(
     }
     let draw: (local: number) => void = () => {}
     if (scene.kind === 'blocks') {
-      root.innerHTML = `<style>${SCENE_CSS}</style><div class="scene"><div class="stack"></div></div>`
+      root.innerHTML = `<style>${sheet()}</style><div class="scene"><div class="stack"></div></div>`
       const frame = root.querySelector<HTMLElement>('.scene')!
       const body = root.querySelector<HTMLElement>('.stack')!
       const draws = scene.blocks.map((block) => {
@@ -186,7 +190,7 @@ export function createPlayer(
     } else if (!opts.trusted) {
       lockedScenes.push(scene.id)
       const css = document.createElement('style')
-      css.textContent = SCENE_CSS
+      css.textContent = sheet()
       const locked = document.createElement('div')
       locked.className = 'scene scene-locked'
       locked.textContent = `Custom scene "${scene.id}" isn't run until you trust this project.`
@@ -194,7 +198,7 @@ export function createPlayer(
     } else {
       // textContent, so the scene's CSS can't close the <style> and add markup.
       const css = document.createElement('style')
-      css.textContent = SCENE_CSS + scene.css
+      css.textContent = `${sheet()}${scene.css}`
       const body = document.createElement('div')
       body.className = 'scene custom'
       body.innerHTML = scene.html
