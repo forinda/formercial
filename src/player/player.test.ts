@@ -781,3 +781,30 @@ describe('a block can leave, not just arrive', () => {
     expect(sceneNeeds(withOut!)).toBe(sceneNeeds(without!))
   })
 })
+
+describe('the code view scrolls rather than tears', () => {
+  const source = Array.from({ length: 12 }, (_, i) => `line ${i}`).join('\n')
+  const scrollAt = (t: number) => editorView(source, 4, 6, t).scroll
+
+  test('no frame of a scroll jumps far enough to read as a tear', () => {
+    // The complaint: at 30 fps a three-row jump moved about 15 px a frame, so
+    // consecutive frames shared almost no text. Measured as rows moved between
+    // consecutive frames, the worst frame was 0.316 and is now 0.131. The bar
+    // sits between the two, so putting back either the old 0.22 s window (0.225)
+    // or the old cubic-out curve (0.223) fails this on its own.
+    let peak = 0
+    let prev = scrollAt(0)
+    for (let f = 1; f <= 30 * 20; f++) {
+      const now = scrollAt(f / 30)
+      peak = Math.max(peak, Math.abs(now - prev))
+      prev = now
+    }
+    expect(peak, `worst frame moved ${peak.toFixed(4)} rows`).toBeLessThan(0.2)
+  })
+
+  test('and still arrives: slower is not the same as not moving', () => {
+    const end = editorView(source, 4, 6, 100)
+    expect(end.scroll).toBe(end.lines - 4)
+    expect(scrollAt(20)).toBeGreaterThan(0)
+  })
+})
