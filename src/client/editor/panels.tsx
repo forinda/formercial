@@ -270,8 +270,13 @@ export function ThemePanel({
       </Group>
       <Group title="Plugins">
         <p className="text-muted-foreground text-xs">
-          Blocks this project brings with it. The script runs in the page, so none of it runs until
-          you trust the project — and a change here asks again.
+          Blocks this project brings with it. A script here runs in the page, with everything this
+          app can reach.
+        </p>
+        <p className="text-muted-foreground text-xs">
+          What you write or paste here is treated as yours and runs straight away &mdash; the trust
+          prompt is for code that arrives another way, such as a pulled change or an agent&rsquo;s
+          edit. Read anything you paste from elsewhere before saving it.
         </p>
         <PluginsField project={project} onChange={onChange} />
       </Group>

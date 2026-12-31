@@ -154,6 +154,10 @@ export default function Editor(props: {
             </p>
             <Button
               size="sm"
+              // Not while a save is in flight or the project has moved on: trust
+              // is recorded against whatever is on disk when the request lands,
+              // and that should be the code this banner was describing.
+              disabled={status === 'saving' || status === 'conflict'}
               onClick={async () => {
                 await api(`/api/v1/projects/${props.slug}/trust`, {
                   method: 'POST',
@@ -162,7 +166,7 @@ export default function Editor(props: {
                 await session.refresh()
               }}
             >
-              Trust and run them
+              {status === 'conflict' ? 'Reload before trusting' : 'Trust and run them'}
             </Button>
           </div>
         )}
