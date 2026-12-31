@@ -717,7 +717,12 @@ function codeRing(text: HTMLElement) {
   return draw
 }
 
-export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
+/**
+ * The built-in blocks, written out so the type checker can insist every one of
+ * the schema's types has a definition. It is not the way in: `blockDef` is, and
+ * it answers for registered blocks too. Nothing outside this file reads it.
+ */
+const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
   eyebrow: defineBlock({
     type: 'eyebrow',
     css: `
@@ -981,7 +986,7 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
         }
         const body = el('div', '')
         panel('array', 'Values', body)
-        moveValues = BLOCKS.array.mount(body, moves, ctx)
+        moveValues = BUILT_IN.array.mount(body, moves, ctx)
       }
       const pile = el('div', 'stk-pile')
       const out = el('pre', 'run-out')
@@ -1506,7 +1511,7 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
 }
 
 const BY_TYPE = new Map<string, BlockDef<Block>>(
-  Object.entries(BLOCKS) as [string, BlockDef<Block>][],
+  Object.entries(BUILT_IN) as [string, BlockDef<Block>][],
 )
 
 /**
@@ -1522,6 +1527,9 @@ export function registerBlock(def: BlockDef<Block>) {
 
 /** What draws this block type, registered or built in. */
 export const blockDef = (type: string) => BY_TYPE.get(type)
+
+/** Every block this build can draw, in the order they were registered. */
+export const blockDefs = (): BlockDef<Block>[] => [...BY_TYPE.values()]
 
 /** Wraps a block's plain rules in the host selector for one shape of frame. */
 function forFormat(format: Format, css: string): string {
