@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { parseProject } from '@/core/project/project'
+import { parseProject, Stage3dCameraFieldSchema } from '@/core/project/project'
 import {
   cameraOf,
   clipProblem,
@@ -229,6 +229,18 @@ describe('stage3d timeline', () => {
   test('refuses a misspelled field, so a mistake is not silently ignored', () => {
     expect(() => block([{ kind: 'box', id: 'b', size: [1, 1, 1], colour: '#fff' }])).toThrow()
     expect(() => block([person], [{ at: 0, actor: 'a', mvoe: [1, 0, 0] }])).toThrow()
+  })
+})
+
+describe('the camera field the editor validates against', () => {
+  test('it takes a pose or "continue", like the project schema does', () => {
+    // The editor's field had the pose-only schema while its label offered
+    // "continue": typing what the label said was refused, and the camera never
+    // changed.
+    expect(Stage3dCameraFieldSchema.safeParse('continue').success).toBe(true)
+    expect(Stage3dCameraFieldSchema.safeParse({ view: 'perspective' }).success).toBe(true)
+    expect(Stage3dCameraFieldSchema.safeParse('carry on').success).toBe(false)
+    expect(Stage3dCameraFieldSchema.safeParse({ view: 'fisheye' }).success).toBe(false)
   })
 })
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { parseProject } from '@/core/project/project'
-import { modelMayLoad } from './model-url'
+import { isDecoderUrl, modelMayLoad } from './model-url'
 
 const page = 'http://127.0.0.1:3000/render/demo'
 const model = '/api/v1/projects/demo/file?path=media%2Fcar.glb'
@@ -82,5 +82,29 @@ describe('what a model path may be', () => {
     // It keeps its data and textures in files beside it, and a model loads with
     // sibling fetches forbidden: one can never work here however valid it is.
     expect(() => modelAt('media/robot.gltf')).toThrow(/self-contained \.glb/)
+  })
+})
+
+describe('the decoders a compressed model needs', () => {
+  test('the five files, from this app', () => {
+    for (const file of [
+      '/three/draco/draco_decoder.js',
+      '/three/draco/draco_decoder.wasm',
+      '/three/draco/draco_wasm_wrapper.js',
+      '/three/basis/basis_transcoder.js',
+      '/three/basis/basis_transcoder.wasm',
+    ]) {
+      expect(isDecoderUrl(file, page), file).toBe(true)
+      expect(isDecoderUrl(`http://127.0.0.1:3000${file}`, page), file).toBe(true)
+    }
+  })
+
+  test('and nothing else under that path, or from anywhere else', () => {
+    // A prefix match would hand the model back the thing the guard exists to
+    // stop: a name it chose, fetched by the app.
+    expect(isDecoderUrl('/three/draco/anything.wasm', page)).toBe(false)
+    expect(isDecoderUrl('/three/../api/v1/projects', page)).toBe(false)
+    expect(isDecoderUrl('https://evil.example/three/draco/draco_decoder.js', page)).toBe(false)
+    expect(isDecoderUrl('/api/v1/three/draco/draco_decoder.js', page)).toBe(false)
   })
 })

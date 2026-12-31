@@ -166,6 +166,52 @@ describe("laying a project's materials over a model", () => {
     expect([a.sheen, b.sheen]).toEqual([0.5, 0.5])
   })
 
+  test('a standard material becomes a physical one, or the settings go nowhere', () => {
+    // What GLTFLoader builds for an ordinary glTF material. three feeds
+    // clearcoat, transmission and the rest to the shader only for a material that
+    // says it is physical, so assigning them through a cast changed the object
+    // and nothing on screen.
+    const map = new THREE.Texture()
+    const material = new THREE.MeshStandardMaterial({ map, roughness: 0.4, color: '#00ff00' })
+    const root = new THREE.Group()
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), material)
+    root.add(mesh)
+    resurface(root, { coat: 0.8 })
+    const now = mesh.material as THREE.MeshPhysicalMaterial
+    expect(now).not.toBe(material)
+    expect(now.isMeshPhysicalMaterial).toBe(true)
+    expect(now.clearcoat).toBe(0.8)
+    // Still the model's own material in every other respect.
+    expect(now.map).toBe(map)
+    expect(now.roughness).toBe(0.4)
+    expect(now.color.getHexString()).toBe('00ff00')
+    // And the shader is told so: copying from a standard material writes its
+    // defines, which without this leaves PHYSICAL out and the uniforms unused.
+    expect(now.defines).toMatchObject({ STANDARD: '', PHYSICAL: '' })
+  })
+
+  test('meshes sharing a standard material share the one replacement', () => {
+    const material = new THREE.MeshStandardMaterial()
+    const root = new THREE.Group()
+    const meshes = [0, 1, 2].map(() => new THREE.Mesh(new THREE.BoxGeometry(), material))
+    for (const m of meshes) root.add(m)
+    resurface(root, { through: 0.5 })
+    const first = meshes[0].material
+    expect(meshes.every((m) => m.material === first)).toBe(true)
+  })
+
+  test('a sheen is given a colour, since its own default cannot be seen', () => {
+    // MeshPhysicalMaterial starts with a black sheenColor: sheen on its own is a
+    // sheen layer multiplied by black.
+    const material = new THREE.MeshPhysicalMaterial()
+    resurface(model(material), { sheen: 1 })
+    expect(material.sheenColor.getHexString()).toBe('ffffff')
+    // An exporter's own sheen colour is left alone.
+    const tinted = new THREE.MeshPhysicalMaterial({ sheenColor: '#ff0000' })
+    resurface(model(tinted), { sheen: 0.4 })
+    expect(tinted.sheenColor.getHexString()).toBe('ff0000')
+  })
+
   test('nothing written means nothing changed', () => {
     const material = new THREE.MeshPhysicalMaterial({ roughness: 0.3 })
     resurface(model(material), {})
