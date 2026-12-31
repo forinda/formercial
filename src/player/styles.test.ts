@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, test } from 'vitest'
-import { PRESETS } from '@/presets'
+import { presets } from '@/presets'
 import { fitOnce } from './blocks'
 import { boxColors, contrast } from './styles'
 
@@ -12,7 +12,7 @@ const reads = (bg: string, fg: string) => {
 
 describe('code colors', () => {
   test('read on the box itself, on every preset', () => {
-    for (const p of PRESETS) reads(p.project.theme.colors.bg, p.project.theme.colors.fg)
+    for (const p of presets()) reads(p.project.theme.colors.bg, p.project.theme.colors.fg)
   })
 
   test('read on any grey, with light or dark text', () => {

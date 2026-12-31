@@ -11,7 +11,7 @@ import { MemeStore } from '@/modules/memes/meme-store.service'
 import { ToolJobs } from '@/modules/tools/tool-jobs.service'
 import { ProjectHistory } from '@/modules/projects/services/project-history.service'
 import { TRUST, WORKSPACE } from '@/modules/projects/tokens'
-import { PRESETS } from '@/presets'
+import { presets } from '@/presets'
 
 const notFound = (message: string) => inertia('Error', { status: 404, message }, { status: 404 })
 
@@ -55,7 +55,7 @@ export class PagesController {
       'Projects',
       {
         projects: await this.ws.list(),
-        presets: PRESETS.map(({ id, title, description, project }) => ({
+        presets: presets().map(({ id, title, description, project }) => ({
           id,
           title,
           description,

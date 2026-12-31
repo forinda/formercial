@@ -5,7 +5,7 @@ import { createWorkspace } from '@/core/storage/workspace'
 import { parseProject, TRANSITIONS, type Block, type Project } from '@/core/project/project'
 import { resolveTimeline } from '@/core/project/timeline'
 import { createPlayer, sceneNeeds } from '@/player/player'
-import { PRESETS, fromPreset, storePresetFonts } from './index'
+import { fromPreset, presets, registerPreset, storePresetFonts } from './index'
 
 const blocksOf = (project: Project) =>
   project.scenes.flatMap((s) => (s.kind === 'blocks' ? s.blocks : []))
@@ -40,7 +40,7 @@ const LANGS = ['ts', 'js', 'py', 'sql', 'json', 'plain']
 
 describe('presets', () => {
   test('ships the showcase and the four lessons', () => {
-    expect(PRESETS.map((p) => p.id)).toEqual([
+    expect(presets().map((p) => p.id)).toEqual([
       'showcase',
       'doodle-light-bulb',
       'typescript-types',
@@ -49,7 +49,7 @@ describe('presets', () => {
     ])
   })
 
-  for (const preset of PRESETS) {
+  for (const preset of presets()) {
     describe(preset.id, () => {
       const project = parseProject(preset.project)
 
@@ -123,7 +123,7 @@ describe('presets', () => {
   }
 
   describe('doodle-light-bulb', () => {
-    const preset = PRESETS.find((p) => p.id === 'doodle-light-bulb')!
+    const preset = presets().find((p) => p.id === 'doodle-light-bulb')!
     test('teaches with doodles, in a handwriting that reads on a phone', () => {
       const types = blocksOf(preset.project).map((b) => b.type)
       expect(types.filter((t) => t === 'doodle').length).toBeGreaterThanOrEqual(14)
@@ -155,7 +155,7 @@ describe('presets', () => {
   })
 
   describe('python-objects', () => {
-    const blocks = blocksOf(PRESETS.find((p) => p.id === 'python-objects')!.project)
+    const blocks = blocksOf(presets().find((p) => p.id === 'python-objects')!.project)
 
     test('draws the ideas and shows the implementation in real code', () => {
       const types = blocks.map((b) => b.type)
@@ -182,7 +182,7 @@ describe('presets', () => {
   })
 
   describe('showcase', () => {
-    const project = PRESETS.find((p) => p.id === 'showcase')!.project
+    const project = presets().find((p) => p.id === 'showcase')!.project
     const blocks = blocksOf(project)
 
     test('uses every block type, except icons, GIFs and 3D', () => {
@@ -232,7 +232,7 @@ describe('presets', () => {
       return ws
     }
 
-    for (const preset of PRESETS) {
+    for (const preset of presets()) {
       test(`${preset.id} keeps every font it uses in the project`, async () => {
         const ws = await start(preset.id)
         await storePresetFonts(ws, 'a', preset.id, google)
@@ -259,7 +259,7 @@ describe('presets', () => {
   test('fromPreset names the new project and keeps the preset untouched', () => {
     const p = fromPreset('python-objects', 'My Python Ad')
     expect(p.name).toBe('My Python Ad')
-    expect(PRESETS.find((x) => x.id === 'python-objects')!.project.name).not.toBe('My Python Ad')
+    expect(presets().find((x) => x.id === 'python-objects')!.project.name).not.toBe('My Python Ad')
   })
 
   test('fromPreset refuses an unknown preset and lists the real ones', () => {
@@ -273,5 +273,33 @@ describe('presets', () => {
       'en-GB-SoniaNeural',
     )
     expect(fromPreset('python-objects', 'x').voice.tts).toBe('en-US-AvaNeural')
+  })
+})
+
+describe('a starting point a plugin registers', () => {
+  const own = {
+    id: 'myorg/tour',
+    title: 'A tour',
+    description: 'ours',
+    lang: 'none' as const,
+    project: parseProject(fromPreset('showcase', 'x')),
+  }
+
+  test('it is offered alongside the built-in ones, and can be started from', () => {
+    registerPreset(own)
+    expect(presets().map((p) => p.id)).toContain('myorg/tour')
+    expect(fromPreset('myorg/tour', 'mine').name).toBe('mine')
+    // The built-ins are still there and still reachable by their bare ids.
+    expect(fromPreset('showcase', 'mine').name).toBe('mine')
+  })
+
+  test('an id without a scope, or one already taken, is refused', () => {
+    expect(() => registerPreset({ ...own, id: 'tour' })).toThrow('needs a scope')
+    expect(() => registerPreset({ ...own, id: 'formercial/tour' })).toThrow('reserved')
+    expect(() => registerPreset(own)).toThrow('two presets are named "myorg/tour"')
+  })
+
+  test('an id nothing offers says what there is', () => {
+    expect(() => fromPreset('myorg/nope', 'x')).toThrow('myorg/tour')
   })
 })

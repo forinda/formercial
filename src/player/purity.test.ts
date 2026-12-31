@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, test } from 'vitest'
 import { DEFAULT_THEME, parseProject, type Block } from '@/core/project/project'
-import { PRESETS } from '@/presets'
+import { presets } from '@/presets'
 import { blockDefs } from './blocks'
 import { checkPurity, describeImpurity } from './purity'
 
@@ -11,7 +11,7 @@ import { checkPurity, describeImpurity } from './purity'
  */
 function samples(): Map<string, Block> {
   const found = new Map<string, Block>()
-  for (const preset of PRESETS) {
+  for (const preset of presets()) {
     const project = parseProject(preset.project)
     for (const scene of project.scenes) {
       if (scene.kind !== 'blocks') continue

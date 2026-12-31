@@ -1,6 +1,6 @@
 import { Controller, Get } from '@forinda/kickjs'
 import { McpTool } from '@forinda/kickjs-mcp'
-import { PRESETS } from '@/presets'
+import { presets } from '@/presets'
 
 @Controller()
 export class PresetsController {
@@ -12,6 +12,6 @@ export class PresetsController {
   })
   @Get('/')
   list() {
-    return PRESETS.map(({ id, title, description, lang }) => ({ id, title, description, lang }))
+    return presets().map(({ id, title, description, lang }) => ({ id, title, description, lang }))
   }
 }
