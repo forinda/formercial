@@ -55,6 +55,7 @@ Write `"camera": "continue"` and the scene starts with the camera exactly where 
 | `car` | A car whose wheels turn and door opens | `color` |
 | `building` | A building with columns and a door. Its origin is on the ground at the door | `label`, `color`, `roof` |
 | `road`, `tree`, `lamp` | Scenery | `road` has `length` and `width` |
+| `flow` | Something moving along a path: traffic, requests, water, current | `path`, `radius`, `speed`, `pattern`, `step`, `color`, `pipe`, `closed` |
 | `model` | A `.glb` file in the project's `media/` folder | `path` |
 
 A surface is `color`, `rough`, `metal`, `coat` for a glossy top coat, and `glow`. Every actor also has an `id`, `position`, `rotate`, `tilt` and `roll` in degrees, `scale` and `hidden`.
@@ -97,6 +98,30 @@ A `lathe` spins a list of `[radius, height]` points into a shape. Its `label` wr
 Use `"light": "studio"` for product shots. It's what gives glossy surfaces something to reflect.
 
 For a product people need to recognise, use a real model file. A shape from a list of points shows the idea, not the exact product.
+
+### Something moving through something
+
+A `flow` draws a tube along a path and runs a pattern down it. It's the picture for traffic between services, a request going through a system, water in a channel, current in a circuit, a queue draining:
+
+```json
+{
+  "kind": "flow",
+  "id": "traffic",
+  "path": [[-6, 1, 0], [-2, 1.6, 1], [2, 1.2, -1], [6, 1, 0]],
+  "radius": 0.14,
+  "speed": 2.5,
+  "pattern": "dash",
+  "step": 0.9,
+  "color": "#7fd1b9",
+  "pipe": "#2b3440"
+}
+```
+
+`pattern` is `dash` for separate packets or `stream` for continuous current, and `step` is how long one packet, or one band of the current, is. `speed` is in world units a second, and a negative one runs the other way. Leave `pipe` out and there's only the flow; give it a colour and the flow runs inside a glassy tube. `closed` joins the end back to the start, for a ring or a circuit.
+
+Two flows along the same path, one slower and thinner, read as depth rather than as two things.
+
+Nothing in a flow actually moves — the tube stays put and the pattern on it is offset by the clock. That's why it's allowed: every frame of it depends on its own time and nothing else, so it renders the same whatever order the frames are drawn in.
 
 ## Timeline
 

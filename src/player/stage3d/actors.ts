@@ -19,6 +19,15 @@ export type Built = {
   update?(s: ActorState): void
   /** Drives a loaded model's own animation clips, and names the ones it has. */
   mixer?: { pose(clip: ActorState['clip']): void; names(): string[] }
+  /**
+   * What this actor looks like at a moment of scene time, where that is not a
+   * transform: a pattern's offset, a shader's clock.
+   *
+   * Given the time, never a step from the last frame. The same rule as
+   * `update`: whatever it sets must be a function of `seconds` alone, or the
+   * frame stops being drawable in any order.
+   */
+  tick?(seconds: number): void
 }
 
 /**
