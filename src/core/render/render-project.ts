@@ -3,6 +3,7 @@
 // music into a work folder, run the driver, and keep its MP4 and SRT.
 import { sceneNeeds } from '@/player/player'
 import { withPlacedSounds } from '@/player/stage3d/pan'
+import { musicBeds } from '@/core/media/music'
 import type { Format } from '@/core/project/project'
 import { FormercialSettings } from '@/core/settings'
 import { resolveTimeline } from '@/core/project/timeline'
@@ -48,7 +49,8 @@ export async function renderProject(opts: {
       ]),
     ),
   ]
-  if (project.music) inputs.push(project.music.file)
+  const beds = musicBeds(project.music, timeline)
+  for (const bed of beds) inputs.push(bed.file)
   return withWorkdir(ws, slug, inputs, async (dir) => {
     const out = await opts.driver.render(
       {
@@ -59,11 +61,17 @@ export async function renderProject(opts: {
         seconds: opts.seconds,
         timeline,
         renderUrl: `${opts.origin}/p/${slug}/render/${formatToken(format)}`,
-        music: project.music && {
-          path: project.music.file,
-          volume: project.music.volume,
-          duck: project.music.duck,
-        },
+        music: beds.length
+          ? beds.map((bed) => ({
+              path: bed.file,
+              volume: bed.volume,
+              duck: bed.duck,
+              from: bed.from,
+              to: bed.to,
+              fadeIn: bed.fadeIn,
+              fadeOut: bed.fadeOut,
+            }))
+          : undefined,
         project,
       },
       dir,

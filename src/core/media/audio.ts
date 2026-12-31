@@ -74,21 +74,24 @@ function fades(total: number): string {
  * too many seams to be worth this, and the caller is looping it at the demuxer
  * instead.
  */
-function bedSource(music: { input: number; copies: number; overlap: number }): {
+function bedSource(
+  music: { input: number; copies: number; overlap: number },
+  tag = '',
+): {
   parts: string[]
   label: string
 } {
   if (music.copies < 2) return { parts: [], label: `[${music.input}:a]` }
   const parts: string[] = []
-  for (let i = 0; i < music.copies; i++) parts.push(`[${music.input + i}:a]${FORMAT}[c${i}]`)
-  let left = '[c0]'
+  for (let i = 0; i < music.copies; i++) parts.push(`[${music.input + i}:a]${FORMAT}[c${tag}${i}]`)
+  let left = `[c${tag}0]`
   for (let i = 1; i < music.copies; i++) {
-    const out = i === music.copies - 1 ? '[bedsrc]' : `[x${i}]`
+    const out = i === music.copies - 1 ? `[bedsrc${tag}]` : `[x${tag}${i}]`
     // Triangular on both sides: equal-gain, so the overlap doesn't dip.
-    parts.push(`${left}[c${i}]acrossfade=d=${music.overlap.toFixed(3)}:c1=tri:c2=tri${out}`)
+    parts.push(`${left}[c${tag}${i}]acrossfade=d=${music.overlap.toFixed(3)}:c1=tri:c2=tri${out}`)
     left = out
   }
-  return { parts, label: '[bedsrc]' }
+  return { parts, label: `[bedsrc${tag}]` }
 }
 
 /**
@@ -204,9 +207,27 @@ export function duckRatio(duck: number): string {
   return Math.min(20, Math.max(1, ratio)).toFixed(2)
 }
 
+/** One cue as the graph needs it: where its inputs are, and when it plays. */
+export type GraphBed = {
+  input: number
+  volume: number
+  duck: number
+  copies?: number
+  overlap?: number
+  /** Seconds from the start of the video. A bed over the whole video may leave these out. */
+  from?: number
+  to?: number
+  fadeIn?: number
+  fadeOut?: number
+}
+
+/** Whether a cue is simply the bed under everything, as music always was. */
+const wholeVideo = (bed: GraphBed, total: number) =>
+  (bed.from ?? 0) <= 0 && (bed.to ?? total) >= total && !bed.fadeIn && !bed.fadeOut
+
 export function audioGraph(
   timeline: Timeline,
-  music?: { input: number; volume: number; duck: number; copies?: number; overlap?: number },
+  music?: GraphBed | GraphBed[],
 ): { filter: string; inputs: string[] } {
   const voiced = timeline.scenes.filter((s) => s.clip)
   const inputs: string[] = voiced.map((s) => s.clip!.path)
@@ -282,7 +303,8 @@ export function audioGraph(
           ),
         ]
 
-  if (!music) {
+  const beds = !music ? [] : Array.isArray(music) ? music : [music]
+  if (beds.length === 0) {
     // Nothing spoken and no bed: the picture used to carry an exactly silent
     // track, which is the worst case this tone exists for.
     if (!voice) return { filter: out(TONE(timeline.total)).join(';'), inputs }
@@ -293,46 +315,108 @@ export function audioGraph(
       inputs,
     }
   }
-  const src = bedSource({
-    input: music.input,
-    copies: music.copies ?? 1,
-    overlap: music.overlap ?? 2,
-  })
-  if (!voice) {
-    // Nothing to balance the bed against: `volume` is the level the author
-    // asked for, so it goes after the normaliser rather than under it.
+  const one = beds.length === 1 && wholeVideo(beds[0]!, timeline.total) ? beds[0] : undefined
+  if (one) {
+    const src = bedSource({ input: one.input, copies: one.copies ?? 1, overlap: one.overlap ?? 2 })
+    if (!voice) {
+      // Nothing to balance the bed against: `volume` is the level the author
+      // asked for, so it goes after the normaliser rather than under it.
+      return {
+        filter: [
+          ...src.parts,
+          ...out(
+            `${src.label}${FORMAT},atrim=0:${timeline.total},${NORMALISE},` +
+              `volume=${one.volume},${fades(timeline.total)}`,
+          ),
+        ].join(';'),
+        inputs,
+      }
+    }
+    // With voice, `volume` is a balance against it, so it belongs before the
+    // mix. atrim bounds the looped bed inside the graph, rather than leaving
+    // it to the output `-t` alone, so the fade-out has a known end to sit
+    // against.
+    const bed = `${src.label}volume=${one.volume},${FORMAT},atrim=0:${timeline.total}`
+    const ratio = duckRatio(one.duck)
     return {
       filter: [
+        ...parts,
         ...src.parts,
+        `${voice}[vo]`,
+        `[vo]asplit=2[vmix][vkey]`,
+        // sidechaincompress ends when its shortest input ends, and the key is the
+        // voice: unpadded, the bed would die at the last spoken word.
+        // The key is normalised before it drives anything. Un-normalised, the
+        // reduction follows the clip's own level rather than `duck`: measured, a
+        // key at -25 dBFS gave 5.6 dB of ducking where one at -44 dBFS gave 0.5 dB,
+        // in the same project. The key is never heard, so loudnorm's artefacts
+        // here cost nothing and only its level accuracy matters.
+        `[vkey]apad,${NORMALISE}[vkeyed]`,
+        `${bed}[bed]`,
+        `[bed][vkeyed]sidechaincompress=threshold=${THRESHOLD}:ratio=${ratio}:attack=20:release=${RELEASE}[ducked]`,
         ...out(
-          `${src.label}${FORMAT},atrim=0:${timeline.total},${NORMALISE},` +
-            `volume=${music.volume},${fades(timeline.total)}`,
+          `[vmix][ducked]amix=inputs=2:normalize=0:duration=longest,` +
+            `${NORMALISE},${fades(timeline.total)}`,
         ),
       ].join(';'),
       inputs,
     }
   }
-  // With voice, `volume` is a balance against it, so it belongs before the mix.
-  // atrim bounds the looped bed inside the graph, rather than leaving it to the
-  // output `-t` alone, so the fade-out has a known end to sit against.
-  const bed = `${src.label}volume=${music.volume},${FORMAT},atrim=0:${timeline.total}`
-  const ratio = duckRatio(music.duck)
+
+  // Several cues, or one that does not cover the whole video. Each is built on
+  // its own — its own copies, its own level, its own fades, delayed to where it
+  // starts — and they are mixed together before anything else hears them.
+  const cueParts: string[] = []
+  const cueLabels: string[] = []
+  beds.forEach((bed, i) => {
+    const from = bed.from ?? 0
+    const to = bed.to ?? timeline.total
+    const span = Math.max(0, to - from)
+    const src = bedSource(
+      { input: bed.input, copies: bed.copies ?? 1, overlap: bed.overlap ?? 2 },
+      `m${i}`,
+    )
+    cueParts.push(...src.parts)
+    const fadeIn = bed.fadeIn ? `afade=t=in:st=0:d=${bed.fadeIn.toFixed(3)},` : ''
+    const outAt = Math.max(0, span - (bed.fadeOut ?? 0))
+    const fadeOut = bed.fadeOut
+      ? `afade=t=out:st=${outAt.toFixed(3)}:d=${bed.fadeOut.toFixed(3)},`
+      : ''
+    // asetpts after the trim, or adelay would measure from where the cut began
+    // and put the cue back at the start of the video.
+    cueParts.push(
+      `${src.label}volume=${bed.volume},${FORMAT},atrim=0:${span.toFixed(3)},asetpts=N/SR/TB,` +
+        `${fadeIn}${fadeOut}adelay=${Math.round(from * 1000)}:all=1[cue${i}]`,
+    )
+    cueLabels.push(`[cue${i}]`)
+  })
+  // Ducked as one bed rather than one cue at a time: a single key, a single
+  // compressor, and two cues that overlap duck together instead of each
+  // ducking what the other just ducked.
+  const deepest = Math.min(...beds.map((b) => b.duck))
+  const mixed =
+    cueLabels.length > 1
+      ? `${cueLabels.join('')}amix=inputs=${cueLabels.length}:normalize=0:duration=longest[beds]`
+      : `${cueLabels[0]}anull[beds]`
+  if (!voice) {
+    return {
+      filter: [
+        ...cueParts,
+        mixed,
+        ...out(`[beds]${FORMAT},${NORMALISE},${fades(timeline.total)}`),
+      ].join(';'),
+      inputs,
+    }
+  }
   return {
     filter: [
       ...parts,
-      ...src.parts,
+      ...cueParts,
+      mixed,
       `${voice}[vo]`,
       `[vo]asplit=2[vmix][vkey]`,
-      // sidechaincompress ends when its shortest input ends, and the key is the
-      // voice: unpadded, the bed would die at the last spoken word.
-      // The key is normalised before it drives anything. Un-normalised, the
-      // reduction follows the clip's own level rather than `duck`: measured, a
-      // key at -25 dBFS gave 5.6 dB of ducking where one at -44 dBFS gave 0.5 dB,
-      // in the same project. The key is never heard, so loudnorm's artefacts
-      // here cost nothing and only its level accuracy matters.
       `[vkey]apad,${NORMALISE}[vkeyed]`,
-      `${bed}[bed]`,
-      `[bed][vkeyed]sidechaincompress=threshold=${THRESHOLD}:ratio=${ratio}:attack=20:release=${RELEASE}[ducked]`,
+      `[beds][vkeyed]sidechaincompress=threshold=${THRESHOLD}:ratio=${duckRatio(deepest)}:attack=20:release=${RELEASE}[ducked]`,
       ...out(
         `[vmix][ducked]amix=inputs=2:normalize=0:duration=longest,` +
           `${NORMALISE},${fades(timeline.total)}`,

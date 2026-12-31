@@ -1,6 +1,13 @@
 // Project-wide settings (theme, captions, music, formats) and rendering.
-import { useEffect, useState } from 'react'
-import { FORMATS, ProjectPluginsSchema, type Format, type Project } from '@/core/project/project'
+import { Fragment, useEffect, useState } from 'react'
+import {
+  FORMATS,
+  musicList,
+  ProjectPluginsSchema,
+  withMusic,
+  type Format,
+  type Project,
+} from '@/core/project/project'
 import { Button } from '@/client/components/ui/button'
 import { Input } from '@/client/components/ui/input'
 import { Label } from '@/client/components/ui/label'
@@ -375,27 +382,24 @@ export function ThemePanel({
             if (!file) return
             try {
               const path = await upload(slug, file, 'music')
+              const first = musicList(project.music)[0]
               onChange({
                 ...project,
-                music: {
-                  file: path,
-                  volume: project.music?.volume ?? 0.25,
-                  duck: project.music?.duck ?? 0.35,
-                },
+                music: { file: path, volume: first?.volume ?? 0.25, duck: first?.duck ?? 0.35 },
               })
             } catch (err) {
               setError((err as Error).message)
             }
           }}
         />
-        {project.music && (
-          <>
-            <audio controls src={fileUrl(slug, project.music.file)} />
+        {musicList(project.music).map((cue, i) => (
+          <Fragment key={`${cue.file}-${i}`}>
+            <audio controls src={fileUrl(slug, cue.file)} />
             {(['volume', 'duck'] as const).map((k) => (
               <Field
                 key={k}
                 id={`music-${k}`}
-                label={`${k === 'volume' ? 'Volume' : 'Level while someone speaks'}: ${Math.round(project.music![k] * 100)}%`}
+                label={`${k === 'volume' ? 'Volume' : 'Level while someone speaks'}: ${Math.round(cue[k] * 100)}%`}
               >
                 <input
                   id={`music-${k}`}
@@ -404,11 +408,11 @@ export function ThemePanel({
                   min={0}
                   max={1}
                   step={0.05}
-                  value={project.music![k]}
+                  value={cue[k]}
                   onChange={(e) =>
                     onChange({
                       ...project,
-                      music: { ...project.music!, [k]: Number(e.target.value) },
+                      music: withMusic(project.music, i, { ...cue, [k]: Number(e.target.value) }),
                     })
                   }
                 />
@@ -417,12 +421,15 @@ export function ThemePanel({
             <Button
               variant="destructive"
               className="justify-self-start"
-              onClick={() => onChange({ ...project, music: undefined })}
+              onClick={() => {
+                const left = musicList(project.music).filter((_, at) => at !== i)
+                onChange({ ...project, music: left.length === 0 ? undefined : left })
+              }}
             >
-              Remove music
+              Remove {musicList(project.music).length > 1 ? `cue ${i + 1}` : 'music'}
             </Button>
-          </>
-        )}
+          </Fragment>
+        ))}
       </Group>
       {error && <p className="text-destructive">{error}</p>}
     </section>

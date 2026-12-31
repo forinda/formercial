@@ -831,6 +831,45 @@ export const Stage3dRacesSchema = z.array(Stage3dRaceSchema).max(20)
  * affordance — the pose had to be copied by hand, and 0.01 of drift is a visible
  * jump.
  */
+/**
+ * One piece of music and when it plays.
+ *
+ * `from` and `to` are seconds from the start of the video, or the id of a
+ * scene — a cue that starts on a scene stays with it when the scene before it
+ * grows, which a number does not. Left out, a cue runs from the start to the
+ * end.
+ */
+export const MusicCueSchema = z.object({
+  file: z.string(),
+  volume: z.number().min(0).max(2).default(0.25),
+  /** How much of the bed is left while the voice talks: 0.35 is about a third. */
+  duck: z.number().min(0).max(1).default(0.35),
+  /** Seconds from the start of the video, or a scene's id. */
+  from: z.union([z.number().min(0), z.string().min(1)]).optional(),
+  /** Where it stops: seconds, or the id of the scene it plays out over. */
+  to: z.union([z.number().min(0), z.string().min(1)]).optional(),
+  /** Seconds it takes to come in and go out. Default: a second either side. */
+  fadeIn: z.number().min(0).max(30).optional(),
+  fadeOut: z.number().min(0).max(30).optional(),
+})
+
+export type MusicCue = z.output<typeof MusicCueSchema>
+
+/** The music as a list, whichever way the project wrote it. */
+export const musicList = (music: Project['music']): MusicCue[] =>
+  !music ? [] : Array.isArray(music) ? music : [music]
+
+/**
+ * The same list with one cue changed, written back the way it came.
+ *
+ * A project that says music once keeps saying it once: an editor that turned
+ * every single bed into a list of one would churn every file it touched.
+ */
+export const withMusic = (music: Project['music'], i: number, cue: MusicCue): Project['music'] => {
+  const list = musicList(music).map((c, at) => (at === i ? cue : c))
+  return Array.isArray(music) ? list : list[0]
+}
+
 export const Stage3dCameraSchema = z.strictObject({
   /** Isometric keeps things flat and parallel; perspective is like a real lens. */
   view: z.enum(['isometric', 'perspective']).default('isometric'),
@@ -1553,13 +1592,16 @@ export const ProjectSchema = z
     formats: z.array(format).min(1),
     theme: ThemeSchema,
     voice: z.object({ tts: z.string(), rate: z.string() }),
-    music: z
-      .object({
-        file: z.string(),
-        volume: z.number().min(0).max(2).default(0.25),
-        duck: z.number().min(0).max(1).default(0.35),
-      })
-      .optional(),
+    /**
+     * The music: one bed under the whole video, or a list of cues.
+     *
+     * One track all the way through is what makes a long lesson feel flat.
+     * A list says what plays when — an intro bed, a different body bed, a
+     * sting at the turn — each cue laid in at its own time with its own level
+     * and its own fades. The single object is still read, and means one cue
+     * over everything.
+     */
+    music: z.union([MusicCueSchema, z.array(MusicCueSchema).min(1).max(8)]).optional(),
     captions: z.boolean().default(true),
     /** lines: a piece at a time. words: the same, with each word lit as it's said, when the voice gives word times. */
     captionStyle: z.enum(['lines', 'words']).default('lines'),

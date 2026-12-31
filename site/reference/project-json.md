@@ -44,7 +44,7 @@ Everything about a commercial lives in its folder's `project.json`. The editor w
 | `formats` | array of `"16:9"`, `"9:16"`, `"1:1"` | required, at least one | What **Render** and `--format all` make. |
 | `theme` | object | required | [Theme](#theme) |
 | `voice` | `{ tts, rate }` | required | Generated voice: an edge-tts voice name and rate, like `"-4%"`. |
-| `music` | `{ file, volume, duck }` | none | [Music](#music) |
+| `music` | one cue, or a list of up to eight | none | [Music](#music) |
 | `captions` | boolean | `true` | Draw captions into the picture. |
 | `captionStyle` | `"lines"` or `"words"` | `"lines"` | `words` lights each word as it's said. It needs word times from the voice, which edge-tts gives; without them captions show as `lines`. |
 | `pauseSeconds` | number, 0 to 5 | `1.3` | Picture kept after each spoken line, before the next scene. `0.3` feels tight, for shorts. |
@@ -63,11 +63,48 @@ A font family without files in the project falls back to what's installed on the
 
 ## Music
 
+One bed under the whole video:
+
+```json
+"music": { "file": "media/bed.mp3", "volume": 0.25 }
+```
+
+Or a list of cues — up to eight — each with its own place, level and fades.
+The same track all the way through is what makes a long lesson feel flat:
+
+```json
+"music": [
+  { "file": "media/intro.mp3", "to": "hook", "volume": 0.4 },
+  { "file": "media/body.mp3", "from": "step1", "volume": 0.22, "fadeIn": 1.5 }
+]
+```
+
 | Field | Default | |
 |---|---|---|
-| `file` | required | Path in the project, like `media/music.mp3`. Loops under the whole spot. |
+| `file` | required | Path in the project, like `media/music.mp3`. A cue shorter than its span repeats, crossfaded at the seam. |
 | `volume` | `0.25` | 0–1 |
 | `duck` | `0.35` | 0–1: roughly how loud the music stays while someone speaks. |
+| `from` | the start of the video | Seconds, or the id of the scene it starts on. |
+| `to` | the end of the video | Seconds, or the id of the scene it plays out over. |
+| `fadeIn` | see below | Seconds. |
+| `fadeOut` | see below | Seconds. |
+
+Name a scene rather than a second where you can: a cue pinned to a scene stays
+with it when the scene before it grows, and a number does not. A scene that no
+longer exists falls back to the start or the end of the video rather than
+failing the render.
+
+A cue that runs from the start of the video, or to the end of it, is given no
+fade of its own — the whole mix is already faded in and out, and a second fade
+under the first only makes the opening quieter. A cue that starts or ends in
+the middle gets one, held to a third of its own length so a short sting is not
+mostly fade.
+
+Cues are mixed into one bed before the voice ducks them, so two that overlap
+duck together instead of each ducking what the other just ducked, and the
+deepest `duck` of the cues is the one that applies.
+
+A cue shorter than a fifth of a second is dropped: that is a click, not music.
 
 ## Scenes
 
