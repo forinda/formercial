@@ -10,12 +10,18 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { FORMATS, slugFrom, starterProject, type Format } from '@/core/project/project'
 import { MIN_TEXT_PX, smallText, type SmallText } from '@/core/project/doodle-layout'
-import { createRegistry, driverReport, type FormercialConfig } from '@/core/render/registry'
+import {
+  createRegistry,
+  driverReport,
+  voiceReport,
+  type FormercialConfig,
+} from '@/core/render/registry'
 import { renderProject } from '@/core/render/render-project'
 import { FormercialSettings, checkFps } from '@/core/settings'
 import { createTrust } from '@/core/storage/trust'
 import { diskFiles } from '@/core/storage/disk'
 import { createWorkspace, type Workspace } from '@/core/storage/workspace'
+import type { Check } from '@/core/voice/provider'
 import { clipLengths, voiceProject } from '@/core/voice/voice-project'
 import { fromPreset, storePresetFonts } from '@/presets'
 import { PLAYER_BUNDLE, servePage } from '@/render/serve'
@@ -94,6 +100,32 @@ export async function startPage(
   return { origin: served.origin, stop: () => void served.stop() }
 }
 
+/** One line per driver or voice, and what the whole picture means. */
+export function doctorReport(
+  drivers: { name: string; check: Check }[],
+  voices: { name: string; check: Check }[],
+): { lines: string[]; canRender: boolean } {
+  const say = ({ name, check }: { name: string; check: Check }) =>
+    `  ${name.padEnd(20)} ${check.ok ? 'ready' : `missing: ${check.missing.join(', ')}`}`
+  const canRender = drivers.some((d) => d.check.ok)
+  const canSpeak = voices.some((v) => v.check.ok)
+  return {
+    canRender,
+    lines: [
+      'Render drivers',
+      ...drivers.map(say),
+      'Voices',
+      ...voices.map(say),
+      '',
+      !canRender
+        ? 'No render driver can run here: a render would fail at the first frame.'
+        : canSpeak
+          ? 'Everything a render needs is here.'
+          : 'Renders will work; new voice lines will not, so a project renders with the clips it already has.',
+    ],
+  }
+}
+
 /** What a command needs from whoever called it. */
 export interface CliContext {
   /** The folder paths are read against: the working directory. */
@@ -155,8 +187,14 @@ export function commands(ctx: CliContext) {
       const driver = registry.drivers.get(driverName)
       if (!driver)
         throw new Error(`no render driver "${driverName}" (the drivers command lists them)`)
+      // Before anything is read, voiced or staged: ffmpeg, ffprobe and Chromium
+      // are not npm dependencies, and without them a render fails at the first
+      // frame rather than the first second.
       const check = await driver.check()
-      if (!check.ok) throw new Error(`${driver.name} can't run here: ${check.missing.join(', ')}`)
+      if (!check.ok)
+        throw new Error(
+          `${driver.name} can't run here: ${check.missing.join(', ')} (run "formercial doctor" for the full picture)`,
+        )
       const fps = opts.fps === undefined ? FormercialSettings.get().fps : checkFps(opts.fps)
       const { project } = await ws.read(slug)
       if (!(await createTrust({ workspace: root }).isTrusted(slug, project))) {
@@ -204,6 +242,21 @@ export function commands(ctx: CliContext) {
       ctx.log(
         lines.length ? `${lines.length} doodle(s) with small text` : 'all doodle text reads fine',
       )
+    },
+
+    /**
+     * What this machine can and cannot do, before anyone waits on a render.
+     *
+     * ffmpeg, ffprobe, Chromium and edge-tts are not npm dependencies and
+     * cannot be: a render without them fails at the first frame. Every driver
+     * and voice provider already says what it needs and how to get it — this
+     * asks all of them and prints the answers together. False when nothing can
+     * render, so a setup script can act on it.
+     */
+    async doctor(): Promise<boolean> {
+      const report = doctorReport(await driverReport(registry), await voiceReport(registry))
+      for (const line of report.lines) ctx.log(line)
+      return report.canRender
     },
 
     async drivers() {

@@ -71,6 +71,7 @@ describe('kick formercial', () => {
       'render',
       'check',
       'drivers',
+      'doctor',
       'history',
       'rollback',
       'name',

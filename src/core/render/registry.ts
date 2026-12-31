@@ -62,3 +62,10 @@ export async function driverReport(reg: Registry): Promise<{ name: string; check
     [...reg.drivers.values()].map(async (d) => ({ name: d.name, check: await d.check() })),
   )
 }
+
+/** The same, for voice providers. */
+export async function voiceReport(reg: Registry): Promise<{ name: string; check: Check }[]> {
+  return Promise.all(
+    [...reg.voices.values()].map(async (v) => ({ name: v.name, check: await v.check() })),
+  )
+}

@@ -18,11 +18,16 @@ import { commands } from './commands'
 /** Commands the app is not needed for, and what each takes. */
 const USAGE = `formercial — render a project folder to MP4
 
+Needs on the machine, none of them npm packages: ffmpeg, ffprobe, Chromium
+(CHROME, or npx playwright install chromium-headless-shell) and, for voice,
+edge-tts. "formercial doctor" says which are missing.
+
   formercial new <name> [--preset <id>]       Create a project
   formercial voice <project>                  Generate missing voice lines
   formercial render <project> [options]       Voice, then render to renders/
   formercial check <project>                  List doodle text too small to read
   formercial drivers                          List render drivers and what they need
+  formercial doctor                           Check ffmpeg, Chromium and edge-tts
 
 Render options
   --format <16:9|9:16|1:1|all>   Which formats to render (default: all)
@@ -86,6 +91,9 @@ export async function run(argv: string[], log = console.log): Promise<number> {
     case 'drivers':
       await cmd.drivers()
       return 0
+    // Non-zero when nothing can render: a setup script can act on it.
+    case 'doctor':
+      return (await cmd.doctor()) ? 0 : 1
     default:
       log(`No command "${name}".\n`)
       log(USAGE)
