@@ -704,13 +704,51 @@ function codeRing(text: HTMLElement) {
   ring.append(loop)
   const probe = el('span', 'arr-probe', '0000000000')
   text.append(ring, probe)
+  /**
+   * The column and row the code is set on.
+   *
+   * The probe is a fixed string in a mono font and the line height comes from the
+   * stylesheet, so neither varies with `t`: measuring once is what the rest of
+   * the block already assumes. Measuring per frame also meant the ring's geometry
+   * came out of whatever layout happened to be settled at that moment, which is
+   * not something the render contract promises.
+   *
+   * A measurement is only kept once it is real. Before the text has been laid out
+   * — and in any DOM without a layout engine — offsetWidth is 0 and lineHeight is
+   * NaN, and writing those produced `height="NaN"` and a viewBox of the same.
+   */
+  let grid: { ch: number; row: number } | undefined
+  const measure = () => {
+    if (grid) return grid
+    const ch = probe.offsetWidth / 10
+    const row = parseFloat(getComputedStyle(text).lineHeight)
+    if (ch > 0 && row > 0) grid = { ch, row }
+    return grid
+  }
   /** Line from 1, column from 0; hidden when `at` is null. */
   const draw = (at: { line: number; col: number; length: number; p: number } | null) => {
     // Out of layout when hidden, so a stale ring can't widen the code while it's being fitted.
     ring.style.display = at ? '' : 'none'
-    if (!at) return
-    const ch = probe.offsetWidth / 10
-    const row = parseFloat(getComputedStyle(text).lineHeight)
+    if (!at) {
+      // Hiding it is not enough. Left as they were, the size and position still
+      // say where the ring last was, so this frame's drawing depends on the one
+      // before it — the same way the doodle pen did.
+      for (const name of ['width', 'height', 'viewBox'])
+        ring.setAttribute(name, name === 'viewBox' ? '0 0 0 0' : '0')
+      ring.style.left = ''
+      ring.style.top = ''
+      loop.setAttribute('d', '')
+      loop.setAttribute('stroke-dashoffset', '0')
+      return
+    }
+    const measured = measure()
+    // Nothing sensible to draw yet; better an invisible ring for a frame than a
+    // ring of NaN that stays wrong for the rest of the scene.
+    if (!measured) {
+      ring.style.display = 'none'
+      return
+    }
+    const { ch, row } = measured
     // A column of room each side, and the line's own height: clear of the text and of the lines around it.
     const w = Math.round((at.length + 2) * ch)
     const h = Math.round(row)

@@ -53,7 +53,7 @@ describe('a frame is a function of t and nothing else', () => {
    * than skipped so that fixing one fails here too, and the list has to shrink
    * deliberately — a skipped test would just go quiet.
    */
-  const KNOWN = new Set(['run']) // #209: the ring is positioned from live layout
+  const KNOWN = new Set<string>()
 
   for (const def of blockDefs().filter((d) => !NO_DOM.has(d.type))) {
     const known = KNOWN.has(def.type)
