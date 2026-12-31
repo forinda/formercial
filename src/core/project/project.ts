@@ -357,6 +357,51 @@ const BUILT_IN_ACTORS = z.discriminatedUnion('kind', [
    * every frame, which is what the drawing order demands.
    */
   /**
+   * An arrow showing an actor's motion, worked out from the motion itself.
+   *
+   * What turns a moving object into a lesson. Keyed by hand beside the move it
+   * describes, an arrow drifts out of sync the first time the move is edited;
+   * derived from the actor's own state it cannot.
+   */
+  z.strictObject({
+    ...actorBase,
+    kind: z.literal('vector'),
+    /** The actor whose motion it shows. */
+    from: z.string().min(1),
+    /** `velocity` is where it is going and how fast; `travel` is how far it has come. */
+    quantity: z.enum(['velocity', 'travel']).default('velocity'),
+    /** World units of arrow per unit of the quantity. */
+    scale: positive.max(100).default(1),
+    /** Longer than this and the arrow is clipped, so a fast actor stays legible. */
+    max: positive.max(100).default(8),
+    color: hex.default('#e8eef6'),
+    /** How thick the shaft is. */
+    width: positive.max(5).default(0.08),
+    /** Lifted off the actor's own origin, so it does not start inside it. */
+    lift: z.number().min(-20).max(20).default(0),
+  }),
+  /**
+   * The path an actor has taken, drawn behind it.
+   *
+   * Sampled from the timeline at build time? No: sampled from it per frame, at
+   * times worked out from this one. It holds nothing between frames, which is
+   * what lets a trail exist at all in a renderer that may draw frame 300
+   * before frame 12.
+   */
+  z.strictObject({
+    ...actorBase,
+    kind: z.literal('trail'),
+    from: z.string().min(1),
+    /** How many seconds of the past it shows. */
+    seconds: positive.max(60).default(1.5),
+    /** How many samples make it up: more is smoother and costs more. */
+    points: z.number().int().min(2).max(240).default(40),
+    color: hex.default('#7fd1b9'),
+    width: positive.max(5).default(0.05),
+    /** It fades out towards the oldest end, rather than stopping dead. */
+    fade: z.boolean().default(true),
+  }),
+  /**
    * A logo from an SVG in the project, given thickness.
    *
    * The flat text layer already draws a logo well when it is on the screen;
@@ -1249,6 +1294,10 @@ function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
   // An extrusion is as heavy as the artwork is detailed, and the file is only
   // read when the scene is built; count it as a model-sized thing.
   if (a.kind === 'logo') return 20_000
+  // An overlay is small, but a trail samples the whole stage once per point of
+  // it, every frame, so its points are what it costs.
+  if (a.kind === 'vector') return 400
+  if (a.kind === 'trail') return a.points * 120
   if (a.kind === 'person') return 10_000
   if (a.kind === 'building') return 5_000 + (a.label ? LABEL_COST : 0)
   if (a.kind === 'car') return 5_000

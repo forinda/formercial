@@ -4,7 +4,7 @@ import { clamp, EASES } from '../ease'
 import { Stage3dCameraSchema, type Block, type Project } from '@/core/project/project'
 
 export type Stage3d = Extract<Block, { type: 'stage3d' }>
-type Vec3 = [number, number, number]
+export type Vec3 = [number, number, number]
 type Action = Stage3d['timeline'][number]
 type Race = Stage3d['races'][number]
 
@@ -239,6 +239,11 @@ export function stageProblems(
   for (const race of b.races ?? [])
     for (const r of race.runners)
       if (!ids.has(r.actor)) problems.push(`no actor called "${r.actor}"`)
+  // An overlay watching nothing draws nothing, which looks like a scene that
+  // forgot to include it rather than like a name spelled wrong.
+  for (const actor of b.actors)
+    if ((actor.kind === 'vector' || actor.kind === 'trail') && !ids.has(actor.from))
+      problems.push(`"${actor.id}" follows "${actor.from}", which is not an actor`)
   return problems
 }
 

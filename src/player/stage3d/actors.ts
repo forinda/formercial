@@ -10,7 +10,7 @@ import type { z } from 'zod'
 import { checkPluginId } from '@/core/plugin-id'
 import { registerActorSchema } from '@/core/project/project'
 import type { BlockCtx } from '../blocks'
-import type { ActorState, Stage3d } from './timeline'
+import type { ActorState, Stage3d, StageState } from './timeline'
 
 export type Actor = Stage3d['actors'][number]
 export type Built = {
@@ -28,6 +28,16 @@ export type Built = {
    * frame stops being drawable in any order.
    */
   tick?(seconds: number): void
+  /**
+   * What this actor looks like when what it shows is another actor's motion:
+   * an arrow along a velocity, a trail behind a path.
+   *
+   * It is given the moment and a way to ask what the whole stage looked like
+   * at any other moment, because a velocity is a difference between two times
+   * and a trail is a handful of past ones. Sampling is how it stays drawable
+   * in any order: the overlay reads times, it never remembers them.
+   */
+  watch?(seconds: number, stageAt: (t: number) => StageState): void
 }
 
 /**

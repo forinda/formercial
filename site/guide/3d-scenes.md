@@ -59,6 +59,8 @@ Write `"camera": "continue"` and the scene starts with the camera exactly where 
 | `graph` | A graph laid out on the ground: services, a pipeline, a state machine | `nodes`, `edges`, `spread`, `node`, `edge`, `traffic`, `speed`, `step`, `pulse` |
 | `model` | A `.glb` file in the project's `media/` folder | `path` |
 | `logo` | An `.svg` in `media/`, given thickness | `path`, `height`, `depth`, `bevel`, `original`, plus a surface |
+| `vector` | An arrow showing another actor's motion | `from`, `quantity`, `scale`, `max`, `color`, `width`, `lift` |
+| `trail` | The path another actor has taken | `from`, `seconds`, `points`, `color`, `width`, `fade` |
 
 A surface is `color`, `rough`, `metal`, `coat` for a glossy top coat, and `glow`. Every actor also has an `id`, `position`, `rotate`, `tilt` and `roll` in degrees, `scale` and `hidden`.
 
@@ -147,6 +149,23 @@ Nothing in a flow actually moves — the tube stays put and the pattern on it is
 `back` and `spring` overshoot and come back, which is what makes an arrival read as having weight behind it rather than sliding into place. `drop` is a fall: distance goes with the square of the time.
 
 A person's clips are `walk`, `stand` and `dance`. A walk's speed matches the move, so the feet keep pace with the ground. A clip with `seconds` stops when they're up, and one without keeps playing. A model's clips are whatever its file holds, and if you ask for one it doesn't have, the error lists the ones it does.
+
+### Showing the motion itself
+
+An arrow for where something is going, and a trail for where it has been. Both read the actor they watch, so neither can drift out of step with it:
+
+```json
+{ "kind": "vector", "id": "v", "from": "ball", "scale": 0.6, "lift": 0.9, "color": "#8fd694" }
+{ "kind": "trail", "id": "t", "from": "ball", "seconds": 1.6, "points": 48, "width": 0.14 }
+```
+
+A `vector` sits on its actor and points along the motion, as long as the speed times `scale`, clipped at `max` so a fast actor stays legible; `lift` raises it clear of the actor's own origin. `quantity` is `velocity` by default, or `travel` for how far it has come. An actor standing still has no arrow at all rather than a cone on the floor.
+
+A `trail` is a line of beads thinning towards the oldest end — thinning, because a line of equal dots gives no sense of which way the thing went. `seconds` is how far back it reaches and `points` how many beads make it up.
+
+Neither keeps anything between frames: the arrow reads the timeline either side of the moment and the trail reads it at times behind the moment, so both are the same whatever order the frames are drawn in. That is also why `points` costs: each one is a sample of the whole stage.
+
+An overlay that names an actor which isn't there is reported by `check` rather than quietly drawing nothing.
 
 ### A logo with thickness
 
