@@ -31,8 +31,12 @@ const FORMAT = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo'
  * Two-pass linear mode is exact but has to measure the whole mix first; worth it
  * once the audio is built in its own pass rather than muxed onto a finished
  * picture.
+ *
+ * Kept in two pieces because a music-only render sets its own level between
+ * them: normalising after `volume` would simply undo it.
  */
-const MASTER = 'loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.95:level=disabled'
+const NORMALISE = 'loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000'
+const CEILING = 'alimiter=limit=0.95:level=disabled'
 
 export function audioGraph(
   timeline: Timeline,
@@ -51,10 +55,21 @@ export function audioGraph(
     if (!voice) return { filter: '', inputs }
     // The voice ends with the last clip, but the picture holds on after it.
     // Unpadded, the audio stream stops there, short of the video.
-    return { filter: [...parts, `${voice},apad,${MASTER}[aout]`].join(';'), inputs }
+    return {
+      filter: [...parts, `${voice},apad,${NORMALISE},${CEILING}[aout]`].join(';'),
+      inputs,
+    }
   }
+  if (!voice) {
+    // Nothing to balance the bed against: `volume` is the level the author
+    // asked for, so it goes after the normaliser rather than under it.
+    return {
+      filter: `[${music.input}:a]${FORMAT},${NORMALISE},volume=${music.volume},${CEILING}[aout]`,
+      inputs,
+    }
+  }
+  // With voice, `volume` is a balance against it, so it belongs before the mix.
   const bed = `[${music.input}:a]volume=${music.volume},${FORMAT}`
-  if (!voice) return { filter: `${bed},${MASTER}[aout]`, inputs }
   // While the voice is louder than the threshold, the music is pressed down by
   // about `duck` (ratio ≈ 1/duck); it comes back over `release` ms.
   const ratio = Math.min(20, Math.max(1, 1 / Math.max(music.duck, 0.05))).toFixed(2)
@@ -68,7 +83,7 @@ export function audioGraph(
       `[vkey]apad[vkeyed]`,
       `${bed}[bed]`,
       `[bed][vkeyed]sidechaincompress=threshold=0.03:ratio=${ratio}:attack=20:release=300[ducked]`,
-      `[vmix][ducked]amix=inputs=2:normalize=0:duration=longest,${MASTER}[aout]`,
+      `[vmix][ducked]amix=inputs=2:normalize=0:duration=longest,${NORMALISE},${CEILING}[aout]`,
     ].join(';'),
     inputs,
   }

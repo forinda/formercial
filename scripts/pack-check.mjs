@@ -36,7 +36,10 @@ export function offenders(files) {
 /** What `npm pack` would put in the tarball, as served paths. */
 export function packedFiles(cwd = process.cwd()) {
   const out = execFileSync('npm', ['pack', '--dry-run', '--json'], { cwd, encoding: 'utf8' })
-  return JSON.parse(out)[0].files.map((f) => f.path)
+  // npm 11 answers with an array; npm 12 with an object keyed by package name.
+  const parsed = JSON.parse(out)
+  const [pkg] = Array.isArray(parsed) ? parsed : Object.values(parsed)
+  return pkg.files.map((f) => f.path)
 }
 
 if (import.meta.filename === process.argv[1]) {

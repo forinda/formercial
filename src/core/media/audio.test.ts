@@ -49,7 +49,7 @@ describe('audioGraph', () => {
     expect(filter).toContain('[bed][vkeyed]sidechaincompress=')
   })
 
-  test('every soundtrack ends through the master chain', () => {
+  test('every soundtrack is normalised and ends under the ceiling', () => {
     // Platforms only turn a video down, so an unnormalised render stays quiet.
     const ends = [
       audioGraph(VOICED).filter,
@@ -57,11 +57,28 @@ describe('audioGraph', () => {
       audioGraph(timeline({ start: 0, length: 2 }), { input: 1, volume: 0.3, duck: 0.35 }).filter,
     ]
     for (const filter of ends) {
-      expect(filter).toContain('loudnorm=I=-14:TP=-1.5:LRA=11')
       // loudnorm emits 192 kHz whatever goes in.
-      expect(filter).toMatch(/loudnorm=[^,]+,aresample=48000,alimiter=/)
+      expect(filter).toContain('loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000')
       expect(filter).toMatch(/alimiter=limit=0\.95:level=disabled\[aout\]$/)
     }
+  })
+
+  test('a music-only render keeps the level the author asked for', () => {
+    // With no voice to balance against, volume is the programme level itself.
+    // Under the normaliser it would simply be undone: 0.05 and 1 both land on
+    // -14 LUFS, which is how this regressed in the first place.
+    const { filter } = audioGraph(timeline({ start: 0, length: 2 }), {
+      input: 1,
+      volume: 0.25,
+      duck: 0.35,
+    })
+    expect(filter).toMatch(/loudnorm=[^;]*,volume=0\.25,alimiter=/)
+  })
+
+  test('with voice, the bed volume stays a balance and goes in before the mix', () => {
+    const { filter } = audioGraph(VOICED, { input: 2, volume: 0.3, duck: 0.35 })
+    expect(filter).toContain('[2:a]volume=0.3,aresample=48000,aformat=')
+    expect(filter.indexOf('volume=0.3')).toBeLessThan(filter.indexOf('amix=inputs=2'))
   })
 
   test('clips are delayed to their scene start, and listed in order', () => {
@@ -224,6 +241,70 @@ describe('audioGraph, run through ffmpeg', () => {
     expect(Math.abs(lufs - -14)).toBeLessThan(1.5)
     expect(peak).toBeLessThan(-1)
   }, 60_000)
+
+  test('a quiet music-only render really is quieter', (ctx) => {
+    if (!ready) return ctx.skip()
+    const loudness = (volume: number) => {
+      const dir = mkdtempSync(join(tmpdir(), 'formercial-audio-'))
+      const bed = join(dir, 'bed.wav')
+      const out = join(dir, 'out.wav')
+      execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'anoisesrc=d=12:c=pink:r=48000',
+        '-ac',
+        '2',
+        bed,
+      ])
+      const { filter } = audioGraph(timeline({ start: 0, length: 12 }), {
+        input: 1,
+        volume,
+        duck: 0.35,
+      })
+      execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=black:s=64x64:d=12',
+        '-i',
+        bed,
+        '-filter_complex',
+        filter,
+        '-map',
+        '[aout]',
+        '-t',
+        '12',
+        out,
+      ])
+      const summary = spawnSync(
+        'ffmpeg',
+        [
+          '-hide_banner',
+          '-nostats',
+          '-i',
+          out,
+          '-af',
+          'loudnorm=print_format=summary',
+          '-f',
+          'null',
+          '-',
+        ],
+        { encoding: 'utf8' },
+      ).stderr
+      return Number(/Input Integrated:\s*(-?[\d.]+)/.exec(summary)?.[1])
+    }
+    const [full, quarter] = [loudness(1), loudness(0.25)]
+    expect(Math.abs(full - -14)).toBeLessThan(1.5)
+    // 0.25 is about 12 dB down; the normaliser must not have eaten it.
+    expect(full - quarter).toBeGreaterThan(8)
+  }, 120_000)
 
   test('the soundtrack runs the full length of the picture, without music', (ctx) => {
     if (!ready) return ctx.skip()
