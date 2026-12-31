@@ -181,9 +181,16 @@ export function audioGraph(
 ): { filter: string; inputs: string[] } {
   const voiced = timeline.scenes.filter((s) => s.clip)
   const inputs = voiced.map((s) => s.clip!.path)
-  const parts = voiced.map(
-    (s, i) => `[${i + 1}:a]${FORMAT},adelay=${Math.round(s.start * 1000)}:all=1[v${i}]`,
-  )
+  const parts = voiced.map((s, i) => {
+    // A recording's dead air is cut here rather than from the file, so the take
+    // stays whole on disk. asetpts restarts the timestamps, or adelay would
+    // measure from where the trim began and put the clip back where it was.
+    const t = s.clip!.trim
+    const cut = t
+      ? `atrim=start=${t.start.toFixed(3)}:end=${t.end.toFixed(3)},asetpts=N/SR/TB,`
+      : ''
+    return `[${i + 1}:a]${cut}${FORMAT},adelay=${Math.round(s.start * 1000)}:all=1[v${i}]`
+  })
   const voice = voiced.length
     ? `${voiced.map((_, i) => `[v${i}]`).join('')}amix=inputs=${voiced.length}:normalize=0`
     : ''

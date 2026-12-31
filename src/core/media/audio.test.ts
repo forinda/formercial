@@ -221,6 +221,29 @@ describe('audioGraph', () => {
     expect(filter).toContain('adelay=1000:all=1[v1]')
   })
 
+  test("a recording's dead air is cut from the clip, not left for the delay to carry", () => {
+    const { filter } = audioGraph({
+      scenes: [
+        {
+          id: 'a',
+          start: 2,
+          length: 1,
+          clip: { path: 'voice/a.mp3', seconds: 1, trim: { start: 1.42, end: 2.42 } },
+        },
+      ],
+      total: 3,
+    })
+    // Trimmed first, then the timestamps restart: without asetpts, adelay would
+    // measure from where the trim began and put the clip back where it was.
+    expect(filter).toContain('atrim=start=1.420:end=2.420,asetpts=N/SR/TB,')
+    expect(filter.indexOf('atrim')).toBeLessThan(filter.indexOf('adelay'))
+    expect(filter).toContain('adelay=2000:all=1[v0]')
+  })
+
+  test('a clip with nothing to cut is passed through untouched', () => {
+    expect(audioGraph(VOICED).filter).not.toContain('atrim')
+  })
+
   test('duck reaches the filter as the ratio its amount needs, clamped', () => {
     const ratio = (duck: number) =>
       /ratio=([\d.]+)/.exec(audioGraph(VOICED, { input: 2, volume: 1, duck })!.filter)![1]

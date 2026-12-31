@@ -4,7 +4,19 @@ import type { Project, Scene } from './project'
 
 /** A spoken word and when it's said, in seconds from the start of its clip. */
 export type Word = { text: string; start: number; end: number }
-export type Clip = { path: string; seconds: number; words?: Word[] }
+export type Clip = {
+  path: string
+  seconds: number
+  words?: Word[]
+  /**
+   * The part of a recording worth playing, when its ends are dead air.
+   *
+   * `seconds` is already the trimmed length, so the timeline needs nothing
+   * special; the audio graph cuts the file to match. The file itself is never
+   * rewritten, so this can be measured again or ignored.
+   */
+  trim?: { start: number; end: number }
+}
 export type TimelineScene = { id: string; start: number; length: number; clip?: Clip }
 export type Timeline = { scenes: TimelineScene[]; total: number }
 

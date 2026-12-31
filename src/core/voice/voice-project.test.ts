@@ -95,6 +95,42 @@ describe('voiceProject', { timeout: 20_000 }, () => {
     expect(clips.a?.seconds).toBeCloseTo(2, 1)
   })
 
+  test("a recording's dead air is left out of its scene's length", async () => {
+    const ws = await setup(project([scene('a', 'Hello', { voice: 'recording' })]))
+    const tmp = `${process.env.TMPDIR ?? '/tmp'}/formercial-rec-trim-${process.pid}.wav`
+    mkdirSync(dirname(tmp), { recursive: true })
+    // A second of nothing, a second of tone, a second of nothing: the moment
+    // between pressing record and speaking, and the one before stopping.
+    execFileSync('ffmpeg', [
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=r=24000:cl=mono:d=1',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=f=440:r=24000:d=1',
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=r=24000:cl=mono:d=1',
+      '-filter_complex',
+      '[0:a][1:a][2:a]concat=n=3:v=0:a=1',
+      tmp,
+    ])
+    await ws.putFile('demo', 'voice/a.rec.webm', (await import('node:fs')).readFileSync(tmp))
+    const clips = await voiceProject(ws, 'demo', fake().provider)
+
+    // One second of speech out of three, so the scene is a second long and the
+    // two after it do not get pushed by two.
+    expect(clips.a?.seconds, `seconds ${clips.a?.seconds}`).toBeCloseTo(1, 1)
+    expect(clips.a?.trim?.start).toBeCloseTo(1, 1)
+    expect(clips.a?.trim?.end).toBeCloseTo(2, 1)
+  })
+
   test('skips empty spoken lines', async () => {
     const ws = await setup(project([scene('a', 'Shown', { spoken: '   ' })]))
     const { provider, calls } = fake()
