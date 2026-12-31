@@ -83,9 +83,11 @@ describe('audioGraph', () => {
     )
     const g = audioGraph(t)
     expect(g.inputs).toEqual(['voice/a.mp3', 'voice/b.mp3'])
-    expect(g.filter).toContain('[1:a]adelay=0:all=1')
-    expect(g.filter).toContain('[2:a]adelay=4000:all=1')
-    expect(g.filter).toMatch(/amix=inputs=2:normalize=0\[aout\]$/)
+    expect(g.filter).toContain('adelay=0:all=1[v0]')
+    expect(g.filter).toContain('adelay=4000:all=1[v1]')
+    // apad: the picture holds on after the last clip, and the sound goes with it.
+    expect(g.filter).toContain('amix=inputs=2:normalize=0,apad,')
+    expect(g.filter).toMatch(/\[aout\]$/)
   })
 
   test('music is ducked by the voice', () => {
