@@ -95,12 +95,6 @@ export function createPlayer(
   // @font-face can't live in a shadow root, so the project's fonts go here.
   style.textContent = STAGE_CSS + fontFaceCss(project.theme, opts.fileUrl)
   host.append(style, stage)
-  // Over the scenes, for the edges of a breaking transition.
-  const edges = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  edges.setAttribute('class', 'fm-edges')
-  const edgePath = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-  edges.append(edgePath)
-  stage.append(edges)
 
   const errors = new Map<string, Error>()
   const lockedScenes: string[] = []
@@ -337,8 +331,6 @@ export function createPlayer(
         s.draw(Math.min(s.at.length, Math.max(0, t - s.at.start)))
       }
     }
-    edges.setAttribute('viewBox', `0 0 ${stage.clientWidth || 1} ${stage.clientHeight || 1}`)
-    edgePath.setAttribute('d', effect.edges ?? '')
     drawCaption(current.at, local)
   }
 
