@@ -293,10 +293,19 @@ export function createPlayer(
     const current = scenes[i]
     const local = t - current.at.start
     const kind = current.scene.transition
-    const seconds = current.scene.transitionSeconds ?? defaultSeconds(kind)
+    const previous = i > 0 ? scenes[i - 1] : undefined
+    // No longer than either scene it sits between can give it. `transitionSeconds`
+    // is validated on its own, up to 5 s, with no relation to its neighbours: too
+    // long for this scene and it truncated and popped, too long for the previous
+    // one and the previous one was drawn past its own end.
+    const seconds = Math.min(
+      current.scene.transitionSeconds ?? defaultSeconds(kind),
+      current.at.length,
+      previous?.at.length ?? Infinity,
+    )
     const p = Math.min(1, Math.max(0, local / seconds))
     // While a transition runs, the previous scene stays in the picture.
-    const under = kind !== 'cut' && p < 1 && i > 0 ? scenes[i - 1] : undefined
+    const under = kind !== 'cut' && p < 1 && previous ? previous : undefined
     const effect: Effect =
       p >= 1
         ? { incoming: {} }
@@ -307,7 +316,11 @@ export function createPlayer(
         s.draw(local)
       } else if (s === under) {
         place(s, { live: false, shown: true, look: effect.outgoing, z: effect.oldOnTop ? 2 : 1 })
-        s.draw(t - s.at.start)
+        // Clamped like the hidden scenes below, which always did this. Drawn
+        // past its own end, a looping GIF or the blinking caret lands on a
+        // different phase than it does anywhere else — and a frame that depends
+        // on how it was reached is the one thing the whole engine rules out.
+        s.draw(Math.min(s.at.length, Math.max(0, t - s.at.start)))
       } else {
         place(s, { live: false, shown: false, z: 0 })
         // Hidden scenes are drawn too, at their nearest moment, so the page at
