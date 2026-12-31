@@ -830,6 +830,51 @@ const sceneBase = {
   caption: z.string(),
   spoken: z.string().optional(),
   voice: z.enum(['tts', 'recording']).default('tts'),
+  /**
+   * This scene's voice, louder or quieter, in dB.
+   *
+   * Every clip is already brought to one level, so this is for the times that
+   * measurement is not what you wanted: a line that should land harder, or a
+   * take recorded somewhere the measurement reads wrong.
+   */
+  gain: z.number().min(-12).max(12).default(0),
+  /**
+   * Sounds laid over this scene: a whoosh on its entrance, a key tick, a hit.
+   *
+   * `at` is measured from the scene's own start, so re-timing a scene keeps its
+   * sounds attached to what they are for instead of drifting off it.
+   */
+  sounds: z
+    .array(
+      z.object({
+        /** An audio file in the project, like `media/whoosh.mp3`. */
+        file: z
+          .string()
+          // Pinned the same way as every other path in a project. Traversal is
+          // already blocked twice over - the storage key refuses `..` and the
+          // work folder refuses anything resolving outside itself - but a field
+          // that says what it means is cheaper to reason about than one
+          // defended two layers down, and this one could otherwise name any
+          // file in the project and hand it to ffmpeg as audio.
+          .regex(
+            /^media\/[\w./-]+\.(mp3|wav|m4a|aac|ogg|opus|flac|webm)$/,
+            'a sound is an audio file under media/',
+          )
+          .refine((p) => !p.includes('..'), 'a sound path stays inside media/'),
+        /** Seconds into the scene. */
+        at: z.number().min(0).default(0),
+        /** Its level, 1 being the file as it is. */
+        volume: z.number().min(0).max(4).default(1),
+        /**
+         * Where it sits across the stereo picture: -1 hard left, 1 hard right.
+         *
+         * A card sliding in from the right sounding like it came from the right
+         * costs nothing and does most of what placement is for.
+         */
+        pan: z.number().min(-1).max(1).default(0),
+      }),
+    )
+    .default([]),
 }
 
 const SceneSchema = z.discriminatedUnion('kind', [

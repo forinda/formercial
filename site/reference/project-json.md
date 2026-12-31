@@ -82,7 +82,9 @@ Every scene has:
 | `minSeconds` | number | `4` | The shortest the scene may be. |
 | `transition` | `"fade"`, `"cut"`, `"slide"`, `"wipe"`, `"zoom"`, `"iris"`, `"flip"` or `"blinds"` | `"fade"` | Into this scene. |
 | `transitionSeconds` | number, up to 5 | a length that suits the kind | How long the transition takes. It's part of this scene's time. |
-| `voice` | `"tts"` or `"recording"` | `"tts"` | `"recording"` uses `voice/<id>.rec.webm` when it exists. |
+| `voice` | `"tts"` or `"recording"` | `"tts"` | `"recording"` uses `voice/<id>.rec.webm` when it exists. A recording's dead air at each end is left out of the scene's length, and its level is brought to the same place as a generated clip's. |
+| `gain` | number, -12 to 12 | `0` | This scene's voice, louder or quieter, in dB, on top of that levelling. |
+| `sounds` | array | `[]` | Sounds laid over this scene: `{ file, at, volume }`. `at` is measured from the scene's own start, so re-timing a scene keeps its sounds attached. `file` is an audio file under `media/`, like `media/whoosh.mp3`; `volume` is 1 for the file as it is, and `pan` moves it across the stereo picture, -1 hard left to 1 hard right. A file used several times is read once. |
 
 A `blocks` scene adds `blocks`: an array of [blocks](./blocks).
 

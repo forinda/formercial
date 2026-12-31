@@ -4,8 +4,34 @@ import type { Project, Scene } from './project'
 
 /** A spoken word and when it's said, in seconds from the start of its clip. */
 export type Word = { text: string; start: number; end: number }
-export type Clip = { path: string; seconds: number; words?: Word[] }
-export type TimelineScene = { id: string; start: number; length: number; clip?: Clip }
+export type Clip = {
+  path: string
+  seconds: number
+  words?: Word[]
+  /**
+   * The part of a recording worth playing, when its ends are dead air.
+   *
+   * `seconds` is already the trimmed length, so the timeline needs nothing
+   * special; the audio graph cuts the file to match. The file itself is never
+   * rewritten, so this can be measured again or ignored.
+   */
+  trim?: { start: number; end: number }
+  /**
+   * How far this clip's level is moved before anything mixes it, in dB: what
+   * its own measurement asks for, plus whatever its scene asks for on top.
+   */
+  gain?: number
+}
+/** A sound laid over a scene, at a time measured from the scene's own start. */
+export type TimelineSound = { file: string; at: number; volume: number; pan: number }
+
+export type TimelineScene = {
+  id: string
+  start: number
+  length: number
+  clip?: Clip
+  sounds?: TimelineSound[]
+}
 export type Timeline = { scenes: TimelineScene[]; total: number }
 
 // Tenths of a second, as integers, so starts don't drift over many scenes.
@@ -33,6 +59,9 @@ export function resolveTimeline(
     )
     const entry: TimelineScene = { id: scene.id, start: at / 10, length: length / 10 }
     if (clip) entry.clip = clip
+    // Kept scene-relative here as well: the graph adds the scene's start, so a
+    // scene that grows or moves takes its sounds with it.
+    if (scene.sounds.length) entry.sounds = scene.sounds
     at += length
     return entry
   })
