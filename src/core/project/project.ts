@@ -847,8 +847,20 @@ const sceneBase = {
   sounds: z
     .array(
       z.object({
-        /** A file in the project, like `media/whoosh.mp3`. */
-        file: z.string().min(1),
+        /** An audio file in the project, like `media/whoosh.mp3`. */
+        file: z
+          .string()
+          // Pinned the same way as every other path in a project. Traversal is
+          // already blocked twice over - the storage key refuses `..` and the
+          // work folder refuses anything resolving outside itself - but a field
+          // that says what it means is cheaper to reason about than one
+          // defended two layers down, and this one could otherwise name any
+          // file in the project and hand it to ffmpeg as audio.
+          .regex(
+            /^media\/[\w./-]+\.(mp3|wav|m4a|aac|ogg|opus|flac|webm)$/,
+            'a sound is an audio file under media/',
+          )
+          .refine((p) => !p.includes('..'), 'a sound path stays inside media/'),
         /** Seconds into the scene. */
         at: z.number().min(0).default(0),
         /** Its level, 1 being the file as it is. */

@@ -146,3 +146,51 @@ describe('a silent hold at each end', () => {
     expect(resolve(p).scenes[0]!.start).toBe(0)
   })
 })
+
+describe('what a sound may point at', () => {
+  const sounds = (file: string) =>
+    parseProject({
+      version: 1,
+      name: 'x',
+      formats: ['16:9'],
+      voice: { tts: 'en-US-AvaNeural', rate: '+0%' },
+      theme: {
+        colors: {
+          bg: '#000',
+          panel: '#000',
+          line: '#000',
+          fg: '#fff',
+          muted: '#fff',
+          accent: '#fff',
+          good: '#fff',
+          bad: '#fff',
+        },
+        fonts: { display: 'A', body: 'B', mono: 'C' },
+      },
+      scenes: [
+        {
+          id: 's',
+          kind: 'blocks',
+          caption: '',
+          blocks: [{ type: 'headline', text: 'x' }],
+          sounds: [{ file }],
+        },
+      ],
+    })
+
+  test('an audio file under media/ is fine', () => {
+    for (const name of ['media/whoosh.mp3', 'media/sfx/tick.wav', 'media/hit.ogg'])
+      expect(() => sounds(name), name).not.toThrow()
+  })
+
+  test('it cannot name whatever else is in the project', () => {
+    // Pinned the same way as every other path a project carries. Traversal is
+    // blocked twice over already - the storage key refuses `..` and the work
+    // folder refuses anything resolving outside itself - but unpinned this
+    // could still hand any file in the project to ffmpeg as audio.
+    expect(() => sounds('project.json')).toThrow(/audio file under media\//)
+    expect(() => sounds('voice/a.rec.webm')).toThrow(/audio file under media\//)
+    expect(() => sounds('media/robot.glb')).toThrow(/audio file under media\//)
+    expect(() => sounds('../other/project.json')).toThrow(/audio file under media\//)
+  })
+})
