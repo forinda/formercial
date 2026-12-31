@@ -1,0 +1,189 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { beforeAll, describe, expect, test } from 'vitest'
+import type { Timeline } from '@/core/project/timeline'
+import { hasCommand } from './media'
+import { audioGraph } from './audio'
+
+const timeline = (...scenes: { start: number; length: number; clip?: string }[]): Timeline => ({
+  scenes: scenes.map((s, i) => ({
+    id: String.fromCharCode(97 + i),
+    start: s.start,
+    length: s.length,
+    ...(s.clip ? { clip: { path: s.clip, seconds: s.length } } : {}),
+  })),
+  total: scenes.reduce((t, s) => t + s.length, 0),
+})
+
+const VOICED = timeline({ start: 0, length: 1, clip: 'voice/a.mp3' }, { start: 1, length: 2 })
+
+describe('audioGraph', () => {
+  test('a silent timeline needs no graph', () => {
+    const { filter, inputs } = audioGraph(timeline({ start: 0, length: 2 }))
+    expect(filter).toBe('')
+    expect(inputs).toEqual([])
+  })
+
+  test('every clip is resampled and laid out in stereo before it is mixed', () => {
+    // amix negotiates one format across its inputs: a 24 kHz mono clip left
+    // alone takes the whole soundtrack down with it.
+    const { filter } = audioGraph(VOICED)
+    expect(filter).toContain('[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo')
+    expect(filter.indexOf('aresample')).toBeLessThan(filter.indexOf('amix'))
+  })
+
+  test('the music bed is brought to the same format', () => {
+    const { filter } = audioGraph(VOICED, { input: 2, volume: 0.3, duck: 0.35 })
+    expect(filter).toContain('[2:a]volume=0.3,aresample=48000,aformat=')
+  })
+
+  test('voice alone is padded, so the picture never outlasts the sound', () => {
+    expect(audioGraph(VOICED).filter).toContain('amix=inputs=1:normalize=0,apad[aout]')
+  })
+
+  test('the sidechain key is padded, so the bed survives the last spoken word', () => {
+    const { filter } = audioGraph(VOICED, { input: 2, volume: 0.3, duck: 0.35 })
+    expect(filter).toContain('[vkey]apad[vkeyed]')
+    expect(filter).toContain('[bed][vkeyed]sidechaincompress=')
+  })
+
+  test('clips are delayed to their scene start, and listed in order', () => {
+    const { filter, inputs } = audioGraph(
+      timeline(
+        { start: 0, length: 1, clip: 'voice/a.mp3' },
+        { start: 1, length: 1, clip: 'voice/b.mp3' },
+      ),
+    )
+    expect(inputs).toEqual(['voice/a.mp3', 'voice/b.mp3'])
+    expect(filter).toContain('adelay=0:all=1[v0]')
+    expect(filter).toContain('adelay=1000:all=1[v1]')
+  })
+
+  test('duck is turned into a compressor ratio, clamped', () => {
+    const ratio = (duck: number) =>
+      /ratio=([\d.]+)/.exec(audioGraph(VOICED, { input: 2, volume: 1, duck })!.filter)![1]
+    expect(ratio(0.5)).toBe('2.00')
+    expect(ratio(0.01)).toBe('20.00')
+    expect(ratio(2)).toBe('1.00')
+  })
+})
+
+// The defects these guard against were both invisible in the filter string on
+// their own: the only way to see them is to run the graph and probe the result.
+describe('audioGraph, run through ffmpeg', () => {
+  let ready = false
+  beforeAll(async () => {
+    ready = await hasCommand('ffmpeg').catch(() => false)
+  })
+
+  /** Build the soundtrack the driver would build, and report what came out. */
+  function soundtrack(music: boolean) {
+    const dir = mkdtempSync(join(tmpdir(), 'formercial-audio-'))
+    const out = join(dir, 'out.mp4')
+    const clip = join(dir, 'a.mp3')
+    const bed = join(dir, 'bed.mp3')
+    // What edge-tts actually produces: 24 kHz, mono, one second of it.
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=f=440:d=1',
+      '-ar',
+      '24000',
+      '-ac',
+      '1',
+      clip,
+    ])
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=f=200:d=2',
+      '-ar',
+      '44100',
+      '-ac',
+      '2',
+      bed,
+    ])
+
+    const total = 3
+    const graph = audioGraph(VOICED, music ? { input: 2, volume: 0.3, duck: 0.35 } : undefined)
+    const args = [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      `color=black:s=64x64:d=${total}`,
+      '-i',
+      clip,
+      ...(music ? ['-stream_loop', '-1', '-i', bed] : []),
+      '-filter_complex',
+      graph.filter,
+      '-map',
+      '0:v',
+      '-map',
+      '[aout]',
+      // Deliberately no -ar/-ac here: those would force the container's format
+      // and hide a graph that mixed everything down to 24 kHz mono first.
+      '-c:a',
+      'aac',
+      '-b:a',
+      '192k',
+      '-t',
+      String(total),
+      out,
+    ]
+    execFileSync('ffmpeg', args)
+
+    const probe = (entries: string, stream: string) =>
+      execFileSync('ffprobe', [
+        '-v',
+        'error',
+        '-select_streams',
+        stream,
+        '-show_entries',
+        entries,
+        '-of',
+        'csv=p=0',
+        out,
+      ])
+        .toString()
+        .trim()
+    return {
+      rate: Number(probe('stream=sample_rate', 'a:0')),
+      channels: Number(probe('stream=channels', 'a:0')),
+      seconds: Number(probe('stream=duration', 'a:0')),
+      total,
+    }
+  }
+
+  test('a voiced render is 48 kHz stereo, not the voice clip’s 24 kHz mono', (ctx) => {
+    if (!ready) return ctx.skip()
+    const { rate, channels } = soundtrack(true)
+    expect(rate).toBe(48_000)
+    expect(channels).toBe(2)
+  }, 60_000)
+
+  test('the soundtrack runs the full length of the picture, with music', (ctx) => {
+    if (!ready) return ctx.skip()
+    const { seconds, total } = soundtrack(true)
+    expect(Math.abs(seconds - total)).toBeLessThan(0.2)
+  }, 60_000)
+
+  test('the soundtrack runs the full length of the picture, without music', (ctx) => {
+    if (!ready) return ctx.skip()
+    const { seconds, total, rate, channels } = soundtrack(false)
+    expect(Math.abs(seconds - total)).toBeLessThan(0.2)
+    expect([rate, channels]).toEqual([48_000, 2])
+  }, 60_000)
+})

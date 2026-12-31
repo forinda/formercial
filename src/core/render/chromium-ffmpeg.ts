@@ -152,6 +152,12 @@ export const chromiumDriver = ({
       'aac',
       '-b:a',
       '192k',
+      // The graph already brings every source here; these keep the silent
+      // anullsrc path and any future input to the same format.
+      '-ar',
+      '48000',
+      '-ac',
+      '2',
       '-t',
       String(total),
       join(dir, `${name}.mp4`),
