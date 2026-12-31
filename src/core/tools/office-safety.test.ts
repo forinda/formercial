@@ -1,7 +1,17 @@
 // A document that links a picture on this machine and one on a web server must
 // not get either into its PDF, nor make the server fetch anything: with the safe
-// profile alone, and with the sandbox alone. A control run with neither shows the
-// test document really does reach out.
+// profile alone, and with the sandbox alone.
+//
+// What these prove changed under LibreOffice 26.2. The control run — neither
+// defence, to show the payload really does reach out — no longer reaches out,
+// because 26.2 refuses these payloads by itself. Measured with no profile and no
+// sandbox: a linked image, a Calc `WEBSERVICE` call, an external workbook
+// reference and a linked text section each fetched nothing and leaked nothing.
+//
+// So these are now regression detectors for LibreOffice growing more permissive
+// again, which is worth having, and no longer evidence that our own defences
+// work. That evidence lives in `sandbox.test.ts`, which asks the sandbox
+// directly, and in the profile test below. See #179.
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -155,11 +165,36 @@ describe.runIf(hasSoffice)('LibreOffice on untrusted documents', () => {
     return { pdf: await readFile(join(dir, 'out', name)), fetches: fetched - before }
   }
 
-  test('the test document does reach out when nothing stops it', async () => {
-    const { pdf, fetches } = await convert({ profile: false, sandbox: false })
-    expect(images(pdf)).toBeGreaterThan(0)
-    expect(fetches).toBeGreaterThan(0)
-  }, 120_000)
+  test('the fetch counter is live, so a zero below means nothing was fetched', async () => {
+    // What is left of the control. It cannot show the payload reaching out any
+    // more, but it can show that the detector would notice if it did — without
+    // this, a broken server would make every test below pass for free.
+    const before = fetched
+    expect((await fetch(web)).status).toBe(200)
+    expect(fetched).toBe(before + 1)
+  })
+
+  test('the safe profile asks for what it claims to', async () => {
+    // The profile is written per job and never read back, so nothing else here
+    // would notice a key being dropped, renamed or turned off. Path, name and
+    // value together: asserting the names alone accepted
+    // `DisableMacrosExecution` set to false, which review caught.
+    const entries: [path: string, name: string, value: string][] = [
+      ['/org.openoffice.Office.Common/Security/Scripting', 'BlockUntrustedRefererLinks', 'true'],
+      ['/org.openoffice.Office.Common/Security/Scripting', 'DisableActiveContent', 'true'],
+      ['/org.openoffice.Office.Common/Security/Scripting', 'DisableMacrosExecution', 'true'],
+      ['/org.openoffice.Office.Common/Security/Scripting', 'MacroSecurityLevel', '3'],
+      ['/org.openoffice.Office.Writer/Content/Update', 'Link', '0'],
+      ['/org.openoffice.Office.Calc/Content/Update', 'Link', '1'],
+      ['/org.openoffice.Office.Calc/Formula/Load', 'ODFRecalcMode', '0'],
+      ['/org.openoffice.Office.Calc/Formula/Load', 'OOXMLRecalcMode', '0'],
+    ]
+    for (const [path, name, value] of entries) {
+      expect(SAFE_PROFILE).toContain(
+        `<item oor:path="${path}"><prop oor:name="${name}" oor:op="fuse"><value>${value}</value></prop></item>`,
+      )
+    }
+  })
 
   test('the safe profile alone keeps it in', async () => {
     const { pdf, fetches } = await convert({ profile: true, sandbox: false })
