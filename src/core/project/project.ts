@@ -241,7 +241,22 @@ const actorBase = {
   position: vec3.default([0, 0, 0]),
   /** Degrees around the vertical axis. */
   rotate: z.number().default(0),
-  scale: z.number().positive().default(1),
+  /** Degrees around the side-to-side axis: nose up and down. */
+  tilt: z.number().default(0),
+  /** Degrees around the forward axis: a lean, or a banking turn. */
+  roll: z.number().default(0),
+  /** One number for all three axes, or `[x, y, z]` to stretch it. */
+  scale: z.union([z.number().positive(), vec3]).default(1),
+  /**
+   * Another actor's id. This one's position, rotation and scale are then
+   * measured inside that actor, so it moves with it: a laptop on a desk that
+   * slides, a box on a conveyor, a logo in a hand.
+   *
+   * Declared, never animated. The hierarchy is fixed before the first frame is
+   * drawn, so a frame still depends on nothing but its own time — re-parenting
+   * during a draw would be state, and state breaks frame-order independence.
+   */
+  parent: z.string().optional(),
   hidden: z.boolean().default(false),
 }
 const surface = {
@@ -420,7 +435,18 @@ const Stage3dActionSchema = z.strictObject({
   move: vec3.optional(),
   /** Turn to this many degrees. */
   rotate: z.number().optional(),
-  scale: positive.optional(),
+  /** Tilt to this many degrees: nose up and down. */
+  tilt: z.number().optional(),
+  /** Roll to this many degrees: a lean, or a banking turn. */
+  roll: z.number().optional(),
+  /**
+   * Turn to face this point, in the actor's own frame — its parent's, if it has
+   * one. Sets the turn and the tilt together, so a camera prop, a head or an
+   * arrow points at a thing rather than at numbers worked out by hand.
+   */
+  look: vec3.optional(),
+  /** One number for all three axes, or `[x, y, z]` to stretch it. */
+  scale: z.union([positive, vec3]).optional(),
   /** Open a building's or car's door: 0 shut, 1 open. */
   open: z.number().min(0).max(1).optional(),
   show: z.boolean().optional(),

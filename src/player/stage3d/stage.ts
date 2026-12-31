@@ -725,6 +725,28 @@ export function disposeScene(scene: THREE.Scene) {
   if (scene.background instanceof THREE.Texture) scene.background.dispose()
 }
 
+/**
+ * Hang each actor that names a `parent` off that actor, instead of the scene.
+ *
+ * Once, before the first frame, and never in a draw: a re-parent at draw time is
+ * state, and state is what frame-order independence cannot have. The hierarchy
+ * is a pure function of the project, so this is settled by the time anything is
+ * drawn — three then composes the two transforms itself, and `stageAt` keeps
+ * giving each actor the same local transform, now measured inside its parent.
+ *
+ * A parent that does not exist is left alone: stageProblems has already refused
+ * the block by name, and this must not be the thing that throws.
+ */
+export function attachParents(
+  built: { actor: { id: string; parent?: string }; root: THREE.Object3D }[],
+) {
+  const roots = new Map(built.map((p) => [p.actor.id, p.root]))
+  for (const { actor, root } of built) {
+    const parent = actor.parent === undefined ? undefined : roots.get(actor.parent)
+    if (parent) parent.add(root)
+  }
+}
+
 /** Builds the scene, and returns what draws it at a time in seconds. */
 export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: BlockCtx) {
   const problems = stageProblems(b)
@@ -760,6 +782,7 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
   const failed = pieces.find((p) => p.status === 'rejected')
   if (failed) throw failed.reason
   const built = pieces.flatMap((p) => (p.status === 'fulfilled' ? [p.value] : []))
+  attachParents(built)
   for (const { actor, mixer } of built) {
     const problem = clipProblem(b.timeline, actor.id, mixer?.names() ?? [])
     if (problem) throw new Error(`3D scene: ${problem}`)
@@ -778,8 +801,14 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
     for (const { actor, root, update, mixer } of built) {
       const s = state.actors.get(actor.id)!
       root.position.set(...s.position)
-      root.rotation.y = s.rotate
-      root.scale.setScalar(s.scale)
+      // YXZ and not three's default XYZ: turn, then tilt, then roll, which is
+      // what `look` solves for and the only order in which a tilt is about the
+      // actor's own side-to-side axis rather than the world's. In XYZ the turn
+      // happens after the tilt, so a tilted actor turning sweeps its nose
+      // through a cone instead of panning.
+      root.rotation.order = 'YXZ'
+      root.rotation.set(s.tilt, s.rotate, s.roll)
+      root.scale.set(...s.scale)
       root.visible = s.visible
       update?.(s)
       mixer?.pose(s.clip)

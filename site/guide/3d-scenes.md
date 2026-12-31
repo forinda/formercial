@@ -57,9 +57,26 @@ Write `"camera": "continue"` and the scene starts with the camera exactly where 
 | `road`, `tree`, `lamp` | Scenery | `road` has `length` and `width` |
 | `model` | A `.glb` file in the project's `media/` folder | `path` |
 
-A surface is `color`, `rough`, `metal`, `coat` for a glossy top coat, and `glow`. Every actor also has an `id`, `position`, `rotate` in degrees, `scale` and `hidden`.
+A surface is `color`, `rough`, `metal`, `coat` for a glossy top coat, and `glow`. Every actor also has an `id`, `position`, `rotate`, `tilt` and `roll` in degrees, `scale` and `hidden`.
+
+`rotate` turns it, `tilt` is nose up and down, `roll` is a lean. `scale` is one number for all three axes, or `[x, y, z]` to stretch it.
 
 Heights use `y`, so `[x, y, z]` with `y` going up. A `box` or `cylinder` is centered on its position.
+
+### Sitting on something else
+
+An actor with a `parent` is measured inside that actor instead of the world, so it goes where that one goes — a laptop on a desk that slides, a box on a conveyor, a logo in a hand:
+
+```json
+"actors": [
+  { "kind": "box", "id": "belt", "size": [8, 0.4, 1.4], "color": "#2b2f36" },
+  { "kind": "box", "id": "crate", "parent": "belt", "position": [-3, 0.5, 0], "size": [0.8, 0.8, 0.8] }
+]
+```
+
+The crate's `position` is now relative to the belt, and moving the belt moves it. Write the parent once on the actor; it cannot be changed partway through a scene, because every frame has to be a pure function of its own time and a scene that re-hangs things is a scene whose frames depend on each other.
+
+An actor cannot be its own parent, nor can two sit on each other — either is refused by name rather than drawn as nothing.
 
 ### A product
 
@@ -90,7 +107,9 @@ For a product people need to recognise, use a real model file. A shape from a li
 | `seconds` | How long it takes. Leave it out for an instant change |
 | `ease` | `linear`, `in`, `out` or `inout` |
 | `move` | Go to this position |
-| `rotate`, `scale` | Turn to this many degrees, or grow to this size |
+| `rotate`, `tilt`, `roll` | Turn, tip or lean to this many degrees |
+| `scale` | Grow to this size: one number, or `[x, y, z]` |
+| `look` | Turn and tilt to face this point, in the actor's own frame |
 | `open` | A building's or car's door: `0` is shut, `1` is open |
 | `show` | `true` or `false` |
 | `clip` | Play an animation |
