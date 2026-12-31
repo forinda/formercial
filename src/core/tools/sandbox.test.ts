@@ -6,9 +6,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { hasCommand } from '@/core/media/media'
 import { canSandbox, sandboxArgs } from '@/core/tools/sandbox'
 
-const hasBwrap = await canSandbox()
+const CURL = '/usr/bin/curl'
+const hasBwrap = (await canSandbox()) && (await hasCommand(CURL, ['--version']))
 
 /**
  * The sandbox, tested directly rather than through a document.
@@ -74,7 +76,16 @@ describe.runIf(hasBwrap)('the sandbox itself', () => {
     const before = hits
     expect((await fetch(url)).status).toBe(200)
     expect(hits).toBe(before + 1)
-  })
+
+    // And the same curl the sandboxed tests use can reach it from outside the
+    // sandbox. Without this, a curl that could never reach anything would read
+    // as the sandbox doing its job.
+    const { stdout } = await promisify(execFile)(CURL, ['-s', '-m', '5', url], {
+      encoding: 'utf8',
+    })
+    expect(stdout).toContain('reached')
+    expect(hits).toBe(before + 2)
+  }, 60_000)
 
   test('a file outside the job folder cannot be read', async () => {
     const r = await inside('/bin/cat', [outside])
@@ -83,8 +94,13 @@ describe.runIf(hasBwrap)('the sandbox itself', () => {
   }, 60_000)
 
   test('the network cannot be reached', async () => {
+    // curl has to run inside the sandbox before its failure can mean anything:
+    // a missing or unrunnable binary fails the same way a blocked network does,
+    // and would read as isolation. Caught in review of #189.
+    expect((await inside(CURL, ['--version'])).ok).toBe(true)
+
     const before = hits
-    const r = await inside('/usr/bin/curl', ['-s', '-m', '5', url])
+    const r = await inside(CURL, ['-s', '-m', '5', url])
     expect(r.ok).toBe(false)
     expect(r.out).not.toContain('reached')
     expect(hits).toBe(before)
