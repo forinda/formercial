@@ -61,7 +61,7 @@ export class ProjectsController {
   @McpTool({
     name: 'get_project',
     description:
-      'Read a commercial: its project.json as `project`, the `version` to send back with update_project, its voice `clips`, and whether its custom scenes are `trusted`.',
+      'Read a commercial: its project.json as `project`, the `version` to send back with update_project, its voice `clips`, and whether the code it carries — custom scenes and its own plugins — is `trusted`.',
     annotations: { readOnlyHint: true },
   })
   @Get('/:slug')
@@ -72,7 +72,7 @@ export class ProjectsController {
   @McpTool({
     name: 'update_project',
     description:
-      'Replace a project.json. Send the version from get_project; a stale one is refused with the current version. Custom scene code needs the user to trust it in the editor before it runs or renders: `trusted: false` in the answer means ask them to.',
+      'Replace a project.json. Send the version from get_project; a stale one is refused with the current version. Code a project carries — a custom scene script or one of its own plugins — needs the user to trust it in the editor before it runs or renders: `trusted: false` in the answer means ask them to.',
     inputSchema: z.object({
       project: z.record(z.string(), z.unknown()).describe('The whole project; see project_schema'),
       baseVersion: z.string().describe('The version this edit started from'),

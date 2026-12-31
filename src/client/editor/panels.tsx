@@ -1,13 +1,13 @@
 // Project-wide settings (theme, captions, music, formats) and rendering.
 import { useEffect, useState } from 'react'
-import { FORMATS, type Format, type Project } from '@/core/project/project'
+import { FORMATS, ProjectPluginsSchema, type Format, type Project } from '@/core/project/project'
 import { Button } from '@/client/components/ui/button'
 import { Input } from '@/client/components/ui/input'
 import { Label } from '@/client/components/ui/label'
 import { Progress } from '@/client/components/ui/progress'
 import { Select } from '@/client/components/ui/select'
 import { Switch } from '@/client/components/ui/switch'
-import { Field, Group } from './field'
+import { Field, Group, JsonField } from './field'
 import { api, fileUrl } from './useProject'
 
 async function upload(slug: string, file: File, name: string): Promise<string> {
@@ -23,6 +23,27 @@ async function upload(slug: string, file: File, name: string): Promise<string> {
 
 const FILE_INPUT =
   'w-full text-xs text-muted-foreground file:mr-2 file:h-7 file:cursor-pointer file:rounded-md file:border-0 file:bg-secondary file:px-2.5 file:text-[13px] file:font-medium file:text-secondary-foreground'
+
+/**
+ * The project's own plugins, as JSON.
+ *
+ * Deliberately not a form per field: the useful part of a plugin is its script,
+ * which is a code editor's job, and a half-form around a textarea would be worse
+ * than one honest box. It is checked against the schema as it is typed, so a
+ * broken entry cannot be saved.
+ */
+function PluginsField({ project, onChange }: { project: Project; onChange(p: Project): void }) {
+  return (
+    <JsonField
+      id="p-plugins"
+      label="Each with a namespaced id, the plugin API it was written for, and its script"
+      value={project.plugins}
+      schema={ProjectPluginsSchema}
+      empty={[]}
+      onChange={(plugins) => onChange({ ...project, plugins })}
+    />
+  )
+}
 
 export function ThemePanel({
   slug,
@@ -246,6 +267,13 @@ export function ThemePanel({
             ))}
           </ul>
         )}
+      </Group>
+      <Group title="Plugins">
+        <p className="text-muted-foreground text-xs">
+          Blocks this project brings with it. The script runs in the page, so none of it runs until
+          you trust the project — and a change here asks again.
+        </p>
+        <PluginsField project={project} onChange={onChange} />
       </Group>
       <div className="flex items-center gap-2 border-t pt-3">
         <Switch

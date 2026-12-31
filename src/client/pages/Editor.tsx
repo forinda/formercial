@@ -53,6 +53,11 @@ export default function Editor(props: {
   const setScenes = (scenes: Scene[]) => session.set({ ...project, scenes })
   const setScene = (s: Scene) => setScenes(project.scenes.map((x) => (x.id === s.id ? s : x)))
   const hasCustom = project.scenes.some((s) => s.kind === 'custom')
+  // Plugins are code the project carries too, and they are gated the same way. A
+  // project with plugins and no custom scenes was blocked by the gate with no
+  // banner to lift it, so there was no way to consent at all.
+  const pluginIds = (project.plugins ?? []).map((p) => p.use)
+  const hasCode = hasCustom || pluginIds.length > 0
 
   // Ctrl+Z in a text field is that field's own undo; everywhere else it's the project's.
   useEffect(() => {
@@ -126,15 +131,26 @@ export default function Editor(props: {
           </Button>
         </header>
 
-        {hasCustom && !trusted && (
+        {hasCode && !trusted && (
           <div
             role="alert"
             className="flex flex-wrap items-center gap-4 border-b bg-card px-4 py-2.5"
           >
             <p className="max-w-[90ch]">
-              This project has custom scenes. Their HTML and scripts run in this app, so they're
-              shown as placeholders until you trust the project. Read them first if it came from
-              someone else.
+              {hasCustom && pluginIds.length > 0
+                ? 'This project has custom scenes and plugins of its own. '
+                : hasCustom
+                  ? 'This project has custom scenes. '
+                  : 'This project carries plugins of its own. '}
+              Their HTML and scripts run in this app, so they&rsquo;re shown as placeholders until
+              you trust the project. Read them first if it came from someone else.
+              {pluginIds.length > 0 && (
+                <>
+                  {' '}
+                  The plugins are <strong>{pluginIds.join(', ')}</strong>; their source is under
+                  Project &rarr; Plugins.
+                </>
+              )}
             </p>
             <Button
               size="sm"

@@ -38,6 +38,7 @@ import {
   ReviseStepsSchema,
   ReviseChaptersSchema,
   DoodleStrokesSchema,
+  PluginPropsSchema,
   Stage3dActorsSchema,
   Stage3dCameraSchema,
   Stage3dTimelineSchema,
@@ -876,6 +877,50 @@ function BlockForm({
           </div>
         </>
       )
+    case 'plugin': {
+      // A block one of the project's own plugins draws. The plugin decides what
+      // props mean, so they are JSON here: there is no schema on this side to
+      // build a form from, and inventing fields would be guessing at them.
+      const own = project.plugins ?? []
+      return (
+        <div className="grid gap-2.5">
+          <Field id={`${id}-use`} label="Plugin">
+            {own.length === 0 ? (
+              <p className="text-muted-foreground text-xs">
+                This project carries no plugins. Add one under Project → Plugins first.
+              </p>
+            ) : (
+              <Select
+                id={`${id}-use`}
+                value={block.use}
+                onChange={(e) => set({ use: e.target.value })}
+              >
+                <option value="">Choose a plugin…</option>
+                {own.map((p) => (
+                  <option key={p.use} value={p.use}>
+                    {p.use}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          {block.use && !own.some((p) => p.use === block.use) && (
+            <p className="text-xs text-destructive">
+              This project has no plugin “{block.use}”, so the block won’t draw.
+            </p>
+          )}
+          <JsonField
+            id={`${id}-props`}
+            label="Props: whatever this plugin reads"
+            value={block.props}
+            schema={PluginPropsSchema}
+            empty={{}}
+            onChange={(props) => set({ props })}
+          />
+          {number('at', 'Appears at (s)')}
+        </div>
+      )
+    }
     case 'stage3d':
       return (
         <div className="grid gap-2.5">
