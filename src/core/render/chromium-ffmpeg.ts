@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { audioGraph } from '@/core/media/audio'
-import { hasCommand, run } from '@/core/media/media'
+import { hasCommand, probeSeconds, run } from '@/core/media/media'
 import { FORMATS } from '@/core/project/project'
 import { toSrt } from '@/core/media/srt'
 import { findChrome, launchChrome } from './cdp'
@@ -118,9 +118,16 @@ export const chromiumDriver = ({
 
     progress({ phase: 'audio', frame: frames, frames })
     const clips = audioGraph(job.timeline).inputs
+    const bed = job.music ? await bedPlan(join(dir, job.music.path), total) : undefined
     const graph = audioGraph(
       job.timeline,
-      job.music && { input: clips.length + 1, volume: job.music.volume, duck: job.music.duck },
+      job.music && {
+        input: clips.length + 1,
+        volume: job.music.volume,
+        duck: job.music.duck,
+        copies: bed!.copies,
+        overlap: bed!.overlap,
+      },
     )
     const args = [
       '-y',
@@ -132,7 +139,13 @@ export const chromiumDriver = ({
       picture,
       ...clips.flatMap((c) => ['-i', join(dir, c)]),
     ]
-    if (job.music) args.push('-stream_loop', '-1', '-i', join(dir, job.music.path))
+    if (job.music) {
+      const file = join(dir, job.music.path)
+      // One input per crossfaded copy; the demuxer loop is the fallback only.
+      if (bed!.copies > 1) for (let i = 0; i < bed!.copies; i++) args.push('-i', file)
+      else if (bed!.loop) args.push('-stream_loop', '-1', '-i', file)
+      else args.push('-i', file)
+    }
     if (graph.filter) args.push('-filter_complex', graph.filter, '-map', '0:v', '-map', '[aout]')
     else
       args.push(
@@ -229,3 +242,30 @@ export const chromiumNvenc = chromiumDriver({
       () => ['NVENC (an NVIDIA GPU and driver, and ffmpeg built with h264_nvenc)'],
     ),
 })
+
+/** The most copies of a track worth crossfading before plain looping wins. */
+const MAX_BED_COPIES = 12
+
+/**
+ * How to make a music bed last as long as the picture.
+ *
+ * A track that already outlasts it is used once. A shorter one is repeated as
+ * crossfaded copies, each an input of its own, since `acrossfade` needs two
+ * streams to overlap and the demuxer's `-stream_loop` only concatenates.
+ *
+ * ponytail: past MAX_BED_COPIES the input list is longer than the gain is worth
+ * — a 15 s sample under a ten-minute lesson — so it falls back to the demuxer
+ * loop and keeps the seam. A loop-designed sample is the usual case there, and
+ * its seam is usually clean. Stitch one long bed up front if that stops holding.
+ */
+export async function bedPlan(
+  file: string,
+  total: number,
+): Promise<{ copies: number; overlap: number; loop: boolean }> {
+  const seconds = await probeSeconds(file)
+  const overlap = Math.min(2, seconds / 4)
+  if (seconds >= total || seconds <= overlap) return { copies: 1, overlap, loop: false }
+  const copies = Math.ceil((total - overlap) / (seconds - overlap))
+  if (copies > MAX_BED_COPIES) return { copies: 1, overlap, loop: true }
+  return { copies, overlap, loop: false }
+}

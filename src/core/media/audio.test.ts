@@ -97,6 +97,44 @@ describe('audioGraph', () => {
     ).toContain('atrim=0:3')
   })
 
+  test('a bed too short for the picture is repeated as crossfaded copies', () => {
+    const { filter } = audioGraph(timeline({ start: 0, length: 9 }), {
+      input: 1,
+      volume: 0.3,
+      duck: 0.35,
+      copies: 3,
+      overlap: 2,
+    })
+    // One input per copy, each brought to the same format before it is faded.
+    expect(filter).toContain(
+      '[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[c0]',
+    )
+    expect(filter).toContain(
+      '[3:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[c2]',
+    )
+    // Chained, the last one landing on the label the bed is built from.
+    expect(filter).toContain('[c0][c1]acrossfade=d=2.000:c1=tri:c2=tri[x1]')
+    expect(filter).toContain('[x1][c2]acrossfade=d=2.000:c1=tri:c2=tri[bedsrc]')
+    expect(filter).toContain('[bedsrc]aresample=48000')
+
+    // With voice the bed is built straight off that label instead.
+    const voiced = audioGraph(VOICED, {
+      input: 2,
+      volume: 0.3,
+      duck: 0.35,
+      copies: 2,
+      overlap: 2,
+    }).filter
+    expect(voiced).toContain('[c0][c1]acrossfade=d=2.000:c1=tri:c2=tri[bedsrc]')
+    expect(voiced).toContain('[bedsrc]volume=0.3,')
+  })
+
+  test('a bed that outlasts the picture is left as one input', () => {
+    const { filter } = audioGraph(VOICED, { input: 2, volume: 0.3, duck: 0.35, copies: 1 })
+    expect(filter).not.toContain('acrossfade')
+    expect(filter).toContain('[2:a]volume=0.3,')
+  })
+
   test('a voice-only soundtrack is not faded: it has no bed to shape', () => {
     expect(audioGraph(VOICED).filter).not.toContain('afade')
   })
@@ -407,6 +445,77 @@ describe('audioGraph, run through ffmpeg', () => {
     const [head, middle, tail] = [peak(0, 0.25), peak(5, 1), peak(11.75, 0.25)]
     expect(middle - head).toBeGreaterThan(10)
     expect(middle - tail).toBeGreaterThan(10)
+  }, 120_000)
+
+  test('a crossfaded loop covers the picture without a step at the seam', (ctx) => {
+    if (!ready) return ctx.skip()
+    const dir = mkdtempSync(join(tmpdir(), 'formercial-audio-'))
+    // 333.7 Hz over 4 s is 1334.8 cycles, so the track ends mid-cycle and plain
+    // concatenation steps. A whole number of cycles would not, and would make
+    // this test pass against anything: 333 Hz measures 0.004, 333.7 measures 0.085.
+    const bed = join(dir, 'bed.wav')
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=333.7:duration=4:sample_rate=48000',
+      '-ac',
+      '2',
+      bed,
+    ])
+
+    /** The largest jump between neighbouring samples, as a fraction of full scale. */
+    const biggestStep = (pcm: Int16Array) => {
+      let worst = 0
+      for (let i = 1; i < pcm.length; i++) worst = Math.max(worst, Math.abs(pcm[i] - pcm[i - 1]))
+      return worst / 32768
+    }
+    const pcmOf = (args: string[]) => {
+      const raw = execFileSync(
+        'ffmpeg',
+        [...args, '-f', 's16le', '-ac', '1', '-ar', '48000', '-'],
+        { maxBuffer: 1 << 28 },
+      )
+      return new Int16Array(raw.buffer, raw.byteOffset, raw.byteLength >> 1)
+    }
+
+    // 4 copies of a 4 s track overlapping 2 s is 4*4 - 3*2 = 10 s, which is what
+    // bedPlan computes here; 3 would be 8 and fall short of the picture.
+    const copies = 4
+    const { filter } = audioGraph(timeline({ start: 0, length: 10 }), {
+      input: 1,
+      volume: 1,
+      duck: 0.35,
+      copies,
+      overlap: 2,
+    })
+    const mix = pcmOf([
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=black:s=64x64:d=10',
+      ...Array.from({ length: copies }, () => ['-i', bed]).flat(),
+      '-filter_complex',
+      filter,
+      '-map',
+      '[aout]',
+      '-t',
+      '10',
+    ])
+
+    // Without this the test is vacuous: with one copy the 4 s bed simply stops
+    // at 4 s, and a soundtrack with no loop in it trivially has no seam.
+    expect(mix.length / 48000).toBeGreaterThan(9.5)
+
+    // The seam is what this is for: concatenation steps, the crossfade does not.
+    const looped = biggestStep(pcmOf(['-v', 'error', '-stream_loop', '-1', '-i', bed, '-t', '10']))
+    expect(looped).toBeGreaterThan(0.05)
+    expect(biggestStep(mix)).toBeLessThan(looped / 4)
   }, 120_000)
 
   test('the soundtrack runs the full length of the picture, without music', (ctx) => {
