@@ -4,6 +4,7 @@
 // for ffmpeg and child processes and must stay on the server.
 import { type TransitionSpec, defineTransition } from '@/player/transitions'
 
+// Names need a scope: `myorg/luma-wipe`, not `luma-wipe`.
 export default [
   // defineTransition({ name: 'luma-wipe', defaultSeconds: 0.45, effect: (p) => ({ … }) }),
 ] satisfies TransitionSpec[] as TransitionSpec[]

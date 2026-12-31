@@ -137,7 +137,7 @@ describe('the transition registry', () => {
     // Unreachable through the schema today; reachable the moment a project names
     // a transition a plugin has not registered, and a missing frame is worse
     // than a cut.
-    const unknown = 'luma-wipe' as (typeof TRANSITIONS)[number]
+    const unknown = 'myorg/luma-wipe' as (typeof TRANSITIONS)[number]
     expect(transitionEffect(unknown, 0.5, W, H)).toEqual(transitionEffect('cut', 0.5, W, H))
   })
 })
@@ -146,7 +146,7 @@ describe('a transition a plugin registers', () => {
   // Registration is module-level, as it is in the real app: the config is read
   // once at boot. These run after the tests above, which pin the built-in set.
   const luma = defineTransition({
-    name: 'luma-wipe',
+    name: 'myorg/luma-wipe',
     defaultSeconds: 0.6,
     effect: (p) => ({ incoming: { opacity: p } }),
   })
@@ -162,19 +162,19 @@ describe('a transition a plugin registers', () => {
   })
 
   test('the schema refuses its name until it is registered', () => {
-    expect(ProjectSchema.safeParse(withTransition('luma-wipe')).success).toBe(false)
+    expect(ProjectSchema.safeParse(withTransition('myorg/luma-wipe')).success).toBe(false)
 
     registerTransitions([luma])
 
-    const parsed = ProjectSchema.parse(withTransition('luma-wipe'))
-    expect(parsed.scenes[0].transition).toBe('luma-wipe')
+    const parsed = ProjectSchema.parse(withTransition('myorg/luma-wipe'))
+    expect(parsed.scenes[0].transition).toBe('myorg/luma-wipe')
   })
 
   test('and the player draws it, with its own duration', () => {
-    expect(defaultSeconds('luma-wipe')).toBe(0.6)
-    expect(transitionEffect('luma-wipe', 0.5, W, H)).toEqual({ incoming: { opacity: 0.5 } })
+    expect(defaultSeconds('myorg/luma-wipe')).toBe(0.6)
+    expect(transitionEffect('myorg/luma-wipe', 0.5, W, H)).toEqual({ incoming: { opacity: 0.5 } })
     // No `opening` of its own, so it plays over the stage like the built-ins.
-    expect(openingEffect('luma-wipe', 0.5, W, H)).toEqual({ incoming: { opacity: 0.5 } })
+    expect(openingEffect('myorg/luma-wipe', 0.5, W, H)).toEqual({ incoming: { opacity: 0.5 } })
   })
 
   test('a name nothing registered is still refused, so a typo is not drawn as a cut', () => {
@@ -184,7 +184,14 @@ describe('a transition a plugin registers', () => {
   })
 
   test('two transitions cannot claim the same name', () => {
-    expect(() => registerTransitions([luma])).toThrow('two transitions are named "luma-wipe"')
-    expect(() => registerTransitions([{ ...luma, name: 'fade' }])).toThrow()
+    expect(() => registerTransitions([luma])).toThrow('two transitions are named "myorg/luma-wipe"')
+  })
+
+  test('a name without a scope, or in a reserved one, is refused', () => {
+    // Bare names are the built-ins' and projects are full of them, so a plugin
+    // taking one could shadow a transition a later release wants.
+    expect(() => registerTransitions([{ ...luma, name: 'swipe' }])).toThrow('needs a scope')
+    expect(() => registerTransitions([{ ...luma, name: 'formercial/swipe' }])).toThrow('reserved')
+    expect(() => registerTransitions([{ ...luma, name: 'MyOrg/Swipe' }])).toThrow('not a usable')
   })
 })

@@ -26,6 +26,8 @@ const BUILT_IN = [
 ]
 
 describe('the block registry', () => {
+  let gauge: BlockDef<never>
+
   test('it holds exactly the nineteen built-in types', () => {
     expect(
       blockDefs()
@@ -55,7 +57,7 @@ describe('the block registry', () => {
   test('a registered block is found and drawn like any other', () => {
     // Cast, not defineBlock: a registered type is not in the schema's union yet,
     // so nothing can type it until the schema is composed from this registry (#152).
-    const gauge = {
+    gauge = {
       type: 'myorg/gauge',
       needs: (b: { at?: number }) => (b.at ?? 0) + 2,
       mount: (root: HTMLElement) => {
@@ -80,9 +82,14 @@ describe('the block registry', () => {
   })
 
   test('two blocks cannot claim the same type', () => {
-    expect(() => registerBlock(blockDef('text') as BlockDef<never>)).toThrow(
-      'two blocks are named "text"',
-    )
+    expect(() => registerBlock(gauge)).toThrow('two blocks are named "myorg/gauge"')
+  })
+
+  test('a type without a scope, or in a reserved one, is refused', () => {
+    const named = (type: string) => ({ ...gauge, type }) as unknown as BlockDef<never>
+    expect(() => registerBlock(named('gauge'))).toThrow('needs a scope')
+    expect(() => registerBlock(named('formercial/gauge'))).toThrow('reserved')
+    expect(() => registerBlock(named('kick/gauge'))).toThrow('reserved')
   })
 
   test('a type nothing registered has nothing to draw it', () => {

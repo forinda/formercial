@@ -3,6 +3,9 @@
 // the server needs `needs()` to work out how long a scene runs, the browser needs
 // `mount()` to draw it.
 //
+// Your own types need a scope — `myorg/gauge`, not `gauge`. Bare names belong to
+// the built-ins, and `formercial/` and `kick/` are reserved.
+//
 // A block of your own carries its own `schema`, which is what lets a project name
 // it. defineBlock types only the nineteen the schema already lists, so register
 // yours directly:

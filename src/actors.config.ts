@@ -12,6 +12,7 @@
 //       return { root }   // where it goes is stageAt's business, never yours
 //     },
 //   })
+// Kinds need a scope: `myorg/pipe`, not `pipe`.
 import { defineActor } from '@/player/stage3d/actors'
 
 export default []
