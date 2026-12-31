@@ -1348,6 +1348,15 @@ const sceneBase = {
          * costs nothing and does most of what placement is for.
          */
         pan: z.number().min(-1).max(1).default(0),
+        /**
+         * An actor in this scene's 3D stage, whose place on screen sets the pan.
+         *
+         * A hit keyed beside a move drifts the first time the move is edited;
+         * one that reads the actor cannot. When the actor isn't there — no 3D
+         * block in the scene, or a name nobody used — the sound keeps the
+         * `pan` it was given.
+         */
+        from: z.string().min(1).optional(),
       }),
     )
     .default([]),

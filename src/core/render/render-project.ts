@@ -2,6 +2,7 @@
 // voice (when a provider is given), resolve the timeline, copy the clips and
 // music into a work folder, run the driver, and keep its MP4 and SRT.
 import { sceneNeeds } from '@/player/player'
+import { withPlacedSounds } from '@/player/stage3d/pan'
 import type { Format } from '@/core/project/project'
 import { FormercialSettings } from '@/core/settings'
 import { resolveTimeline } from '@/core/project/timeline'
@@ -32,7 +33,11 @@ export async function renderProject(opts: {
   opts.signal?.throwIfAborted()
   const { project } = await ws.read(slug)
   const clips = await clipLengths(ws, slug, project)
-  const timeline = resolveTimeline(project, clips, sceneNeeds, format)
+  const timeline = withPlacedSounds(
+    project,
+    resolveTimeline(project, clips, sceneNeeds, format),
+    format,
+  )
   // One copy of each file, however many times it is used: a sound played on
   // every cut would otherwise be staged once per cut.
   const inputs = [
