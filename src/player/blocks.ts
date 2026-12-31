@@ -356,7 +356,22 @@ export function stackView(b: StackBlock, time: number) {
   return { frames, note }
 }
 
-const SCROLL_SECONDS = 0.22
+/**
+ * How long the code view takes to move a row.
+ *
+ * It was 0.22 s, which at 30 fps moved a three-row jump about 15 px a frame:
+ * consecutive frames shared almost no text and the eye read it as a tear rather
+ * than a scroll — the single most-watched motion in a tutorial video.
+ *
+ * Length is only half of it. The scroll eased on cubic-out, whose steepest point
+ * is its first frame, so the jump began at full speed. `inout` starts from rest
+ * and peaks at half that gradient in the middle, which with the longer window
+ * takes the fastest frame of a scroll from about 13.6 rows a second to 3.9.
+ */
+const SCROLL_SECONDS = 0.38
+
+/** Scrolling eases from rest and settles, rather than starting at full tilt. */
+const scrolled = (x: number) => EASES.inout(clamp(x))
 const LANG_NAMES = {
   ts: 'TypeScript',
   js: 'JavaScript',
@@ -379,7 +394,7 @@ export function editorView(source: string, rows: number, cps: number, since: num
   let scroll = 0
   for (let k = rows; k < starts.length; k++) {
     const r = clamp((since - starts[k] / cps + SCROLL_SECONDS) / SCROLL_SECONDS)
-    scroll += EASES.out(r)
+    scroll += scrolled(r)
   }
   return {
     typed,
@@ -459,7 +474,7 @@ export function runView(b: RunBlock, time: number) {
     }
     if (step.line !== undefined) {
       const from = target(line || step.line)
-      scroll = from + (target(step.line) - from) * ease((time - start) / SCROLL_SECONDS)
+      scroll = from + (target(step.line) - from) * scrolled((time - start) / SCROLL_SECONDS)
       line = step.line
     }
     if (step.ring && line) ring = { line, text: step.ring, p }
@@ -552,7 +567,7 @@ export function reviseView(b: ReviseBlock, time: number) {
     return Math.max(0, Math.min(lines[i].length - b.rows, line - 1 - Math.floor(b.rows / 2)))
   }
   const from = k ? focus(k - 1) : focus(0)
-  const scroll = from + (focus(k) - from) * ease((time - start) / SCROLL_SECONDS)
+  const scroll = from + (focus(k) - from) * scrolled((time - start) / SCROLL_SECONDS)
   const ring = b.steps[k].ring
   return {
     step: k,
