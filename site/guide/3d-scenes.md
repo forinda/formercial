@@ -35,6 +35,12 @@ Every light mode now has image-based lighting: metals reflect, glass has a sheen
 
 Give your own with `"world": { "env": "media/sky.hdr" }` — a `.hdr` or `.exr` in the project. `studio` is lit by it alone; `day` and `night` already have a sun and a sky light balanced against each other, so they take a measured share of it rather than all of it.
 
+## Glass, velvet and brushed metal
+
+Beyond `color`, `rough`, `metal`, `coat` and `glow`, a surface takes `through` for glass and liquid (with `ior` and `thickness` for how it bends light), `sheen` for velvet and wool, `iridescence` for soap and oil, and `anisotropy` for brushed metal. These need something around the scene to refract and reflect, which is what the environment above is for.
+
+A loaded model takes the same settings under its own `surface`, each one optional. Only what you write is changed, so the model keeps its textures — this is how a model arrives in the project's colours instead of exactly as it was exported.
+
 ## Carrying on from the last scene
 
 Write `"camera": "continue"` and the scene starts with the camera exactly where the previous 3D scene left it — the same position, target, size, lens and view. With `"transition": "cut"` that reads as one continuous move across the cut, instead of two poses copied by hand that drift a hundredth apart and jump.

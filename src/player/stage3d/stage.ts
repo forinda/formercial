@@ -24,7 +24,22 @@ import {
 } from './timeline'
 
 type Actor = Stage3d['actors'][number]
-type Surface = { color: string; rough: number; metal: number; coat: number; glow: number }
+type Surface = {
+  color: string
+  rough: number
+  metal: number
+  coat: number
+  glow: number
+  through: number
+  ior: number
+  thickness: number
+  sheen: number
+  iridescence: number
+  anisotropy: number
+}
+
+/** The same settings, each one optional: what a model's materials are overlaid with. */
+type ModelSurface = Partial<Surface>
 
 // Browsers allow few WebGL contexts, and a project can have many 3D scenes, so
 // they all share one and copy each finished frame into their own canvas.
@@ -105,7 +120,57 @@ const surface = (s: Surface) =>
     clearcoatRoughness: 0.08,
     emissive: s.glow > 0 ? s.color : '#000000',
     emissiveIntensity: s.glow,
+    transmission: s.through,
+    ior: s.ior,
+    // Glass with no thickness refracts nothing; a pane is meant to be flat, so
+    // this is the author's to set rather than guessed from the geometry.
+    thickness: s.thickness,
+    sheen: s.sheen,
+    iridescence: s.iridescence,
+    anisotropy: s.anisotropy,
+    // Transmission reads as solid black without it: the material has to know it
+    // is see-through before the renderer will let anything through.
+    transparent: s.through > 0,
   })
+
+/**
+ * Lay a project's material settings over the ones a model arrived with.
+ *
+ * Only what is written is changed, so textures, normal maps and everything else
+ * the exporter set survive. Written per material and not per mesh, because
+ * several meshes usually share one and it would otherwise be reassigned once
+ * for each of them.
+ */
+export function resurface(root: THREE.Object3D, over: ModelSurface) {
+  const done = new Set<THREE.Material>()
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh) return
+    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const m = material as THREE.MeshPhysicalMaterial
+      if (!m || done.has(m)) continue
+      done.add(m)
+      if (over.color !== undefined) m.color = new THREE.Color(over.color)
+      if (over.rough !== undefined) m.roughness = over.rough
+      if (over.metal !== undefined) m.metalness = over.metal
+      if (over.coat !== undefined) m.clearcoat = over.coat
+      if (over.glow !== undefined) {
+        m.emissive = new THREE.Color(over.color ?? m.color)
+        m.emissiveIntensity = over.glow
+      }
+      if (over.through !== undefined) {
+        m.transmission = over.through
+        m.transparent = over.through > 0
+      }
+      if (over.ior !== undefined) m.ior = over.ior
+      if (over.thickness !== undefined) m.thickness = over.thickness
+      if (over.sheen !== undefined) m.sheen = over.sheen
+      if (over.iridescence !== undefined) m.iridescence = over.iridescence
+      if (over.anisotropy !== undefined) m.anisotropy = over.anisotropy
+      m.needsUpdate = true
+    }
+  })
+}
 function mesh(
   parent: THREE.Object3D,
   geo: THREE.BufferGeometry,
@@ -436,6 +501,7 @@ async function buildModel(a: Extract<Actor, { kind: 'model' }>, ctx: BlockCtx): 
   gltf.scene.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = o.receiveShadow = true
   })
+  if (a.surface) resurface(gltf.scene, a.surface)
   return {
     root: gltf.scene,
     ...(gltf.animations.length ? { mixer: new Animator(gltf.scene, gltf.animations) } : {}),
