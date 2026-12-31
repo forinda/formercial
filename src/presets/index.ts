@@ -1335,9 +1335,6 @@ const showcase = parseProject({
         ['iris', 'Iris: the next scene opens from the center.'],
         ['flip', 'Flip: the picture turns over like a card.'],
         ['blinds', 'Blinds: strips open across the screen.'],
-        ['break', 'Break: the old scene cracks and pulls apart.'],
-        ['shatter', 'Shatter: the old scene breaks like glass.'],
-        ['crumble', 'Crumble: the old scene falls away in pieces.'],
       ] as const
     ).map(([transition, line]) =>
       scene(

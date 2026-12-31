@@ -388,17 +388,15 @@ describe('transitions', () => {
     b: host.querySelector<HTMLElement>('[data-scene="b"]')!,
   })
 
-  test('a break keeps the old scene on top until it has gone', () => {
-    const { host, player, timeline } = mount(two('shatter'))
+  test('a flip keeps the old scene on top until it has turned away', () => {
+    const { host, player, timeline } = mount(two('flip'))
     player.frame(timeline.scenes[1].start + 0.2)
     const { a, b } = scenesOf(host)
     expect(a.style.visibility).toBe('visible')
     expect(Number(a.style.zIndex)).toBeGreaterThan(Number(b.style.zIndex))
-    expect(host.querySelector('.fm-edges path')!.getAttribute('d')).toContain('M')
     player.frame(timeline.scenes[1].start + 1.5)
     expect(a.style.visibility).toBe('hidden')
     expect(b.style.clipPath).toBe('')
-    expect(host.querySelector('.fm-edges path')!.getAttribute('d')).toBe('')
   })
 
   test('a reveal keeps the new scene on top, and clears its clip when done', () => {
@@ -419,9 +417,9 @@ describe('transitions', () => {
     expect(scenesOf(host).a.style.visibility).toBe('hidden')
   })
 
-  test('the first scene has nothing to break from, and just appears', () => {
+  test('the first scene has nothing to turn away from, and just appears', () => {
     const p = project([
-      { id: 'a', kind: 'blocks', minSeconds: 2, caption: '', transition: 'shatter', blocks: [] },
+      { id: 'a', kind: 'blocks', minSeconds: 2, caption: '', transition: 'flip', blocks: [] },
     ])
     const { host, player } = mount(p)
     player.frame(0.1)
@@ -430,8 +428,8 @@ describe('transitions', () => {
   })
 
   test('the same moment draws the same frame, whatever came before', () => {
-    const a = mount(two('crumble'))
-    const b = mount(two('crumble'))
+    const a = mount(two('blinds'))
+    const b = mount(two('blinds'))
     const at = a.timeline.scenes[1].start + 0.4
     a.player.frame(at)
     b.player.frame(9)

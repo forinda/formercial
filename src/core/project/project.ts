@@ -792,9 +792,6 @@ export const TRANSITIONS = [
   'iris',
   'flip',
   'blinds',
-  'break',
-  'shatter',
-  'crumble',
 ] as const
 export type Transition = (typeof TRANSITIONS)[number]
 

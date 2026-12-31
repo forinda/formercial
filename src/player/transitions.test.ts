@@ -51,40 +51,6 @@ describe('transitionEffect', () => {
     expect(open).toContain('M0 0 L240 0 L240 1080 L0 1080 Z')
   })
 
-  test('a break keeps the old scene on top, whole at the start and gone at the end', () => {
-    for (const kind of ['shatter', 'crumble'] as const) {
-      const start = transitionEffect(kind, 0, W, H)
-      const middle = transitionEffect(kind, 0.85, W, H)
-      const end = transitionEffect(kind, 1, W, H)
-      expect(start.oldOnTop).toBe(true)
-      const pieces = (e: typeof start) => e.outgoing!.clipPath!.split('M').length
-      expect(pieces(middle)).toBeLessThan(pieces(start))
-      expect(end.outgoing!.clipPath).toBe('polygon(0 0, 0 0, 0 0)')
-    }
-    const crack = transitionEffect('break', 0.5, W, H)
-    expect(crack.oldOnTop).toBe(true)
-    expect(crack.outgoing!.clipPath!.split('M')).toHaveLength(3)
-  })
-
-  test('breaking effects outline their pieces; the others have no edges', () => {
-    for (const kind of TRANSITIONS) {
-      const { edges } = transitionEffect(kind, 0.5, W, H)
-      if (kind === 'break' || kind === 'shatter' || kind === 'crumble') {
-        expect(edges, kind).toContain('M')
-      } else {
-        expect(edges, kind).toBeUndefined()
-      }
-    }
-  })
-
-  test('shatter covers the whole picture before it starts to move', () => {
-    const start = transitionEffect('shatter', 0, W, H).outgoing!.clipPath!
-    // 8 by 5 cells, two triangles each, meeting the corners exactly.
-    expect(start.split('M')).toHaveLength(8 * 5 * 2 + 1)
-    expect(start).toContain('M0 0')
-    expect(start).toContain(`${W} ${H}`)
-  })
-
   test('a flip shows one side at a time, and ends square on', () => {
     expect(transitionEffect('flip', 0.25, W, H).incoming.opacity).toBe(0)
     // A quarter of the way through, a quarter of the turn: 39 of the 78 degrees
@@ -128,10 +94,10 @@ describe('the transition registry', () => {
   })
 
   test('a transition says for itself what it does as the opening scene', () => {
-    // This was a list of four names in a conditional. The four that need an old
-    // picture to break or turn away from show the scene instead.
+    // This was a list of four names in a conditional. What needs an old picture
+    // to turn away from shows the scene instead.
     const opens = TRANSITION_SPECS.filter((t) => t.opening).map((t) => t.name)
-    expect(opens.sort()).toEqual(['break', 'crumble', 'flip', 'shatter'])
+    expect(opens.sort()).toEqual(['flip'])
     for (const name of opens) {
       expect(openingEffect(name, 0.5, W, H), name).toEqual({ incoming: {} })
     }
