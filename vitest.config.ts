@@ -12,7 +12,7 @@ export default mergeConfig(
     test: {
       globals: true,
       environment: 'node',
-      include: ['src/**/*.test.ts'],
+      include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
       setupFiles: ['src/test-setup.ts'],
       // Tests that boot the app keep history in memory, not in projects/.
       env: { FORMERCIAL_HISTORY_FILE: ':memory:' },
