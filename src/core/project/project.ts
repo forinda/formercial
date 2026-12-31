@@ -1306,6 +1306,40 @@ const BlockSchema = z.lazy(() => {
   return z.discriminatedUnion('type', BLOCK_VARIANTS as never)
 }) as z.ZodType<z.output<typeof BUILT_IN_BLOCKS>, z.input<typeof BUILT_IN_BLOCKS>>
 
+/**
+ * One block type's own schema, and the types there are.
+ *
+ * A projection of the same list the project schema is composed from, so a
+ * registered type appears here without anything else being maintained. An
+ * agent adding one `code` block should not have to read every block's schema
+ * to find out what a `code` block needs.
+ */
+export const blockTypeNames = (): string[] => BLOCK_VARIANTS.map(literalOf('type'))
+export const blockVariant = (type: string): z.ZodObject | undefined =>
+  BLOCK_VARIANTS.find((v) => literalOf('type')(v) === type)
+
+/** The same for the kinds of thing a 3D stage can hold. */
+export const actorKindNames = (): string[] => ACTOR_VARIANTS.map(literalOf('kind'))
+export const actorVariant = (kind: string): z.ZodObject | undefined =>
+  ACTOR_VARIANTS.find((v) => literalOf('kind')(v) === kind)
+
+/** The field names a variant takes, in the order the schema lists them. */
+export const fieldsOf = (variant: z.ZodObject): string[] => Object.keys(variant.shape)
+
+/**
+ * The value of a variant's discriminating literal.
+ *
+ * Read off the schema rather than kept in a list beside it: a list is a
+ * second thing to maintain, and the first registered type that forgot to
+ * update it would simply be missing.
+ */
+function literalOf(key: string) {
+  return (variant: z.ZodObject): string => {
+    const field = variant.shape[key] as z.ZodLiteral<string> | undefined
+    return field ? String(field.value) : ''
+  }
+}
+
 export const TRANSITIONS = [
   'fade',
   'cut',
@@ -1328,6 +1362,8 @@ const registered = new Set<string>()
 export const registerTransitionName = (name: string) => registered.add(name)
 export const isTransitionName = (name: string) =>
   (TRANSITIONS as readonly string[]).includes(name) || registered.has(name)
+/** Every transition this build knows, built-in and registered. */
+export const transitionNames = (): string[] => [...TRANSITIONS, ...registered]
 
 const sceneBase = {
   // Used in file names (voice/<id>.tts.mp3), so no slashes or dots.

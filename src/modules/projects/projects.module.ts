@@ -12,6 +12,7 @@ import { PresetsController } from './controllers/presets.controller'
 import { ProjectsController } from './controllers/projects.controller'
 import { RendersController } from './controllers/renders.controller'
 import { SchemaController } from './controllers/schema.controller'
+import { TypesController } from './controllers/types.controller'
 import { VoiceController } from './controllers/voice.controller'
 import { REGISTRY, TRUST, WORKSPACE } from './tokens'
 
@@ -38,6 +39,7 @@ export const ProjectsModule = defineModule({
         { path: '/presets', controller: PresetsController },
         { path: '/project-schema', controller: SchemaController },
         { path: '/check-project', controller: CheckController },
+        { path: '/types', controller: TypesController },
       ]
     },
   }),

@@ -90,15 +90,20 @@ describe('mcp tools', () => {
         .map((t) => t.name)
         .sort(),
     ).toEqual([
+      'actor_schema',
       'add_icon',
+      'block_schema',
       'check_project',
       'create_project',
       'get_project',
       'get_renders',
+      'list_actor_kinds',
+      'list_block_types',
       'list_drivers',
       'list_history',
       'list_presets',
       'list_projects',
+      'list_transitions',
       'project_schema',
       'render_project',
       'resolve_timeline',
@@ -160,6 +165,38 @@ describe('mcp tools', () => {
     expect(timed.json.scenes[0]).toMatchObject({ start: expect.any(Number), voiced: false })
     // The numbers that decide a surprising length come back with it.
     expect(timed.json).toHaveProperty('pauseSeconds')
+  })
+
+  test('an agent can ask what a scene may hold, one type at a time', async () => {
+    const { call } = await boot()
+    const types = await call('list_block_types')
+    const editor = types.json.find((t: { type: string }) => t.type === 'editor')
+    expect(editor.fields).toContain('source')
+    expect(editor.fields).toContain('files')
+
+    const one = await call('block_schema', { type: 'editor' })
+    expect(one.json.schema.properties.source).toBeDefined()
+    // Every block type has a filled-in example, the editor's own.
+    expect(one.json.example.type).toBe('editor')
+    // And nothing else's: asking for one type does not hand over the rest.
+    expect(JSON.stringify(one.json.schema)).not.toContain('stage3d')
+  })
+
+  test('a type nobody has is answered with the list rather than a bare miss', async () => {
+    const { call } = await boot()
+    const missed = await call('block_schema', { type: 'editr' })
+    expect(missed.json.error).toContain('editr')
+    expect(missed.json.types).toContain('editor')
+  })
+
+  test('the 3D kinds and the transitions come the same way', async () => {
+    const { call } = await boot()
+    const kinds = await call('list_actor_kinds')
+    expect(kinds.json.map((k: { kind: string }) => k.kind)).toContain('measure')
+    const vector = await call('actor_schema', { kind: 'vector' })
+    expect(vector.json.schema.properties.from).toBeDefined()
+    const transitions = await call('list_transitions')
+    expect(transitions.json).toContain('fade')
   })
 
   test('every tool describes its arguments', async () => {

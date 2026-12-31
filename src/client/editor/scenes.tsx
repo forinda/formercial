@@ -49,6 +49,7 @@ import {
   type Project,
   type Scene,
 } from '@/core/project/project'
+import { BLANK_BLOCKS } from '@/core/project/examples'
 import { blockDef } from '@/player/blocks'
 import { SchemaForm } from './schema-form'
 import { Button } from '@/client/components/ui/button'
@@ -185,132 +186,7 @@ function RowsField(props: { id: string; value: number; onChange: (rows: number) 
   )
 }
 
-const BLANK: { [T in Block['type']]: Extract<Block, { type: T }> } = {
-  plugin: { type: 'plugin', use: '', props: {} },
-  eyebrow: { type: 'eyebrow', text: 'Eyebrow' },
-  headline: { type: 'headline', text: 'Headline', accent: '' },
-  text: { type: 'text', text: 'Some text.' },
-  code: { type: 'code', lang: 'ts', label: 'file.ts', source: 'const hello = "world"' },
-  editor: {
-    type: 'editor',
-    file: 'main.py',
-    lang: 'py',
-    source: 'print("hello")',
-    rows: 14,
-    files: [],
-    split: true,
-  },
-  array: {
-    type: 'array',
-    count: true,
-    values: [3, 1, 2],
-    steps: [{ do: 'swap', a: 0, b: 1, seconds: 0.6 }],
-  },
-  revise: {
-    type: 'revise',
-    file: 'main.ts',
-    lang: 'ts',
-    rows: 18,
-    chapters: [],
-    steps: [
-      { source: 'let total = 0', card: { title: 'Before' }, seconds: 0.8 },
-      { source: 'const total = 0', card: { title: 'It never changes' }, seconds: 0.8 },
-    ],
-  },
-  run: {
-    type: 'run',
-    split: true,
-    file: 'main.c',
-    lang: 'c',
-    source: 'int main(void) {\n  printf("hi\\n");\n}',
-    rows: 14,
-    panels: ['stack', 'output'],
-    files: [],
-    boxes: [],
-    steps: [
-      { line: 1, push: 'main', seconds: 0.6 },
-      { line: 2, print: 'hi', seconds: 0.6 },
-    ],
-  },
-  stack: {
-    type: 'stack',
-    steps: [{ do: 'push', name: 'main', vars: { n: 21 }, seconds: 0.6, frame: 0 }],
-  },
-  terminal: { type: 'terminal', label: 'terminal', source: '$ kick dev' },
-  tree: { type: 'tree', lines: ['src/', '└ index.ts'] },
-  stamp: { type: 'stamp', text: 'Shipped', tone: 'good' },
-  cards: { type: 'cards', items: [{ title: 'Title', sub: 'detail' }] },
-  chips: { type: 'chips', label: 'Works with', items: ['One', 'Two'] },
-  icon: { type: 'icon', size: 8, items: [] },
-  gif: { type: 'gif', path: 'media/animation.gif', size: 30, loop: true, speed: 1 },
-  doodle: {
-    type: 'doodle',
-    viewBox: '0 0 1600 720',
-    pen: true,
-    wobble: true,
-    reflow: true,
-    strokes: [
-      {
-        d: 'M300 400 C500 150 900 650 1300 300',
-        tone: 'fg',
-        width: 6,
-        seconds: 1.5,
-        fillOpacity: 1,
-      },
-      { text: 'Your label', x: 300, y: 600, size: 72, tone: 'accent', seconds: 1 },
-    ],
-  },
-  stage3d: {
-    type: 'stage3d',
-    camera: {
-      view: 'isometric',
-      position: [21, 21, 25],
-      target: [0, 1, 0],
-      size: 15,
-      fov: 30,
-      tallZoom: 1,
-    },
-    world: { light: 'day', background: '#9cc488', floor: '#93c07a', exposure: 1, shadowReach: 24 },
-    actors: [
-      {
-        kind: 'person',
-        id: 'amina',
-        position: [-6, 0, 0],
-        rotate: 0,
-        tilt: 0,
-        roll: 0,
-        scale: 1.3,
-        hidden: false,
-        shirt: '#2c6fb0',
-        trousers: '#20242e',
-        skin: '#8d5a3b',
-        hair: '#1c1412',
-      },
-      {
-        kind: 'tree',
-        id: 'tree',
-        position: [4, 0, -3],
-        rotate: 0,
-        tilt: 0,
-        roll: 0,
-        scale: 1,
-        hidden: false,
-      },
-    ],
-    timeline: [
-      { at: 0, actor: 'amina', seconds: 4, ease: 'linear', move: [2, 0, 1] },
-      { at: 4, actor: 'amina', seconds: 0, ease: 'inout', clip: 'dance' },
-    ],
-    races: [],
-  },
-  end: {
-    type: 'end',
-    wordmark: 'Product',
-    tagline: 'One line.',
-    command: 'npm i product',
-    url: 'example.com',
-  },
-}
+const BLANK = BLANK_BLOCKS
 
 /**
  * The typed text is kept as typed, because "0" has to stay on the way to "0.5".

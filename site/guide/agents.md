@@ -46,6 +46,10 @@ This runs the built app, building it first if there's no `dist/`. **Run `pnpm bu
 | `list_presets` | The commercials a project can start from |
 | `list_projects` | Every commercial in the workspace |
 | `project_schema` | The JSON Schema of `project.json`, so an agent can write a valid one |
+| `list_block_types` | Every kind of block a scene can hold, with the fields each takes |
+| `block_schema` | One block type's schema and a filled-in example of it |
+| `list_actor_kinds` / `actor_schema` | The same for what a `stage3d` block can hold |
+| `list_transitions` | Every transition a scene can be entered with |
 | `check_project` | Whether a project would be accepted, without storing it: `{ ok, problems }`, each problem with its path, what is wrong, and the values a fixed field takes |
 | `resolve_timeline` | When each scene starts, how long it runs, and how long the whole video is — without rendering it |
 | `create_project` | A new commercial: `name`, and optionally a `preset` |
@@ -64,6 +68,12 @@ A typical run:
 2. `get_project`, change the text and code, then `check_project` to see it would be accepted, then `update_project` with the `version` you read. If someone else changed it first, the update is refused and returns the `current` version: read again and redo the edit.
 3. `resolve_timeline` if the length matters to whoever asked — it answers in a call rather than in a render.
 4. `render_project`, then poll `get_renders` until the job is `done`. Rendering takes about 2–3 times the length of the spot.
+
+`list_block_types` then `block_schema` is the cheap path: `project_schema`
+hands over every block variant, the whole 3D actor union and every theme field
+at once, and an agent adding one `code` block pays for all of it. The per-type
+tools are a projection of the same registries, so a block type a plugin
+registers appears in them without anything else being maintained.
 
 `check_project` catches two kinds of thing: a field of the wrong shape, where
 it names the path and the values that field takes, and the mistakes a schema
