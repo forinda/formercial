@@ -24,6 +24,9 @@ export interface BlockDef<B extends Block> {
   type: B['type']
   needs(b: B): number
   mount(root: HTMLElement, b: B, ctx: BlockCtx): (local: number) => void
+  /** Rules for one shape of frame, written plainly: the composer adds the host
+   * selector, so a block says how it looks in 9:16 without repeating it per rule. */
+  formats?: Partial<Record<Format, string>>
   /**
    * This block's own rules, added after the scene's shared ones. Rules that
    * really are shared — `.code, .term, .tree`, or the ones a `run` applies to the
@@ -882,6 +885,22 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
   }),
   run: defineBlock({
     type: 'run',
+    formats: {
+      '9:16': `
+.run { grid-template-columns: minmax(0, 1fr) }
+.run-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start }
+.run .stk-pile { min-height: 0 }
+.run-panel[data-part="array"] { grid-column: 1 / -1 }
+/* A panel left alone on its row, like output with no stack, takes the full width. The array always has its own row. */
+.run-side > :only-child, .run-side > [data-part="array"] + :last-child { grid-column: 1 / -1 }
+.run .editor { font-size: calc(1.45 * var(--u)) }
+.run, .run-main, .run-side { gap: calc(1.2 * var(--u)) }
+.run .arr-note { font-size: calc(2.4 * var(--u)) }
+.run .stk-frame { padding: calc(.6 * var(--u)) calc(1.2 * var(--u)) }
+.run .stk-var { font-size: calc(2 * var(--u)) }
+.run .stk-frame em { font-size: calc(1.8 * var(--u)) }
+`,
+    },
     css: `
 .run { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: calc(2.4 * var(--u)); align-items: start }
 .run-main { display: grid; gap: calc(1.6 * var(--u)); min-width: 0 }
@@ -1051,6 +1070,13 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
   }),
   revise: defineBlock({
     type: 'revise',
+    formats: {
+      '9:16': `
+.rev { grid-template-columns: minmax(0, 1fr) }
+.rev .editor { font-size: calc(1.45 * var(--u)) }
+.rev-card h3 { font-size: calc(3 * var(--u)) }
+`,
+    },
     needs: (b) => Math.max(b.at ?? 0, ...stepTimes(b).map((t) => t.end)),
     mount(root, b) {
       const box = el('div', 'rev')
@@ -1244,6 +1270,11 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
   }),
   cards: defineBlock({
     type: 'cards',
+    formats: {
+      '9:16': `
+.cards { grid-template-columns: 1fr }
+`,
+    },
     needs: (b) => (b.at ?? 0) + b.items.length * 0.3 + REVEAL,
     mount(root, b) {
       const box = el('div', 'cards')
@@ -1450,6 +1481,11 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
   }),
   end: defineBlock({
     type: 'end',
+    formats: {
+      '9:16': `
+.end .text { font-size: calc(3 * var(--u)) }
+`,
+    },
     needs: (b) => (b.at ?? 0) + 3 * 0.8 + REVEAL,
     mount(root, b) {
       const box = el('div', 'end')
@@ -1487,9 +1523,31 @@ export function registerBlock(def: BlockDef<Block>) {
 /** What draws this block type, registered or built in. */
 export const blockDef = (type: string) => BY_TYPE.get(type)
 
+/** Wraps a block's plain rules in the host selector for one shape of frame. */
+function forFormat(format: Format, css: string): string {
+  return css
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((line) => {
+      if (line.startsWith('/*')) return line
+      const brace = line.indexOf('{')
+      const selectors = line
+        .slice(0, brace)
+        .split(',')
+        .map((s) => `:host([data-format="${format}"]) ${s.trim()}`)
+        .join(', ')
+      return `${selectors} ${line.slice(brace)}`
+    })
+    .join('\n')
+}
+
 /** Every registered block's own rules, in the order the blocks were registered. */
 export const blockCss = () =>
   [...BY_TYPE.values()]
-    .map((d) => d.css ?? '')
+    .flatMap((d) => [
+      d.css ?? '',
+      ...Object.entries(d.formats ?? {}).map(([f, css]) => forFormat(f as Format, css)),
+    ])
     .filter(Boolean)
     .join('\n')

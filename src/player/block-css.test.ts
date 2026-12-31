@@ -36,3 +36,31 @@ describe('a block carrying its own CSS', () => {
     }
   })
 })
+
+describe('a block saying how it looks in one shape of frame', () => {
+  test('its plain rules reach the sheet wrapped in the host selector', () => {
+    const inSheet = rules(sheet())
+    for (const [type, def] of Object.entries(BLOCKS)) {
+      for (const [format, css] of Object.entries(def.formats ?? {})) {
+        for (const rule of rules(css)) {
+          const brace = rule.indexOf('{')
+          const wrapped = rule
+            .slice(0, brace)
+            .split(',')
+            .map((sel) => `:host([data-format="${format}"]) ${sel.trim()}`)
+            .join(', ')
+          expect(inSheet, `${type} ${format}: ${rule}`).toContain(`${wrapped} ${rule.slice(brace)}`)
+        }
+      }
+    }
+  })
+
+  test('no block writes the host selector itself', () => {
+    // The point of `formats` is that a block does not repeat it on every rule.
+    // One written by hand would come out doubled, and still look plausible.
+    for (const [type, def] of Object.entries(BLOCKS)) {
+      for (const css of Object.values(def.formats ?? {})) expect(css, type).not.toContain(':host')
+      expect(def.css ?? '', type).not.toContain('data-format')
+    }
+  })
+})
