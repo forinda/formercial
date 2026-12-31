@@ -90,7 +90,6 @@ function blinds(p: number, w: number, h: number) {
   )
 }
 
-
 export const TRANSITION_SPECS: TransitionSpec[] = [
   defineTransition({ name: 'cut', defaultSeconds: 0.45, effect: () => ({ incoming: {} }) }),
   defineTransition({
