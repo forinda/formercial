@@ -146,3 +146,33 @@ describe('ProjectSession', () => {
     expect(s.state.error).toMatch(/Failed to fetch/)
   })
 })
+
+describe('catching up after a refused trust request', () => {
+  test('refresh alone leaves the version stale, outsideChange does not', async () => {
+    // The gap this closes: a 409 on trusting means the project moved on, and
+    // refresh only re-reads clips, trust and history — so the next press would
+    // send the same refused version for ever.
+    const { state, fetch } = server()
+    const s = session(fetch)
+    state.version = 'v2'
+
+    await s.refresh()
+    expect(s.state.version, 'refresh is not meant to move the version').toBe('v1')
+
+    await s.outsideChange('v2')
+    expect(s.state.version).toBe('v2')
+    expect(s.state.status).toBe('saved')
+  })
+
+  test('unsaved edits are not thrown away to catch up', async () => {
+    // A conflict is flagged instead of reloading, so work in progress survives.
+    const { state, fetch } = server()
+    const s = session(fetch)
+    s.set({ ...s.state.project, name: 'Mine' })
+    state.version = 'v2'
+
+    await s.outsideChange('v2')
+    expect(s.state.status).toBe('conflict')
+    expect(s.state.project.name).toBe('Mine')
+  })
+})

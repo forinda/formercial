@@ -8,6 +8,7 @@ import {
   reply,
   type RequestContext,
   Inject,
+  ProblemException,
 } from '@forinda/kickjs'
 import { McpTool } from '@forinda/kickjs-mcp'
 import { z } from 'zod'
@@ -17,7 +18,7 @@ import { ProjectEvents } from '../services/project-events.service'
 import { WORKSPACE } from '../tokens'
 import { CreateProjectUseCase } from '../use-cases/create-project.use-case'
 import { GetProjectUseCase } from '../use-cases/get-project.use-case'
-import { SetTrustUseCase } from '../use-cases/set-trust.use-case'
+import { SetTrustUseCase, TrustMovedOn } from '../use-cases/set-trust.use-case'
 import { UpdateProjectUseCase } from '../use-cases/update-project.use-case'
 
 @Controller()
@@ -61,7 +62,7 @@ export class ProjectsController {
   @McpTool({
     name: 'get_project',
     description:
-      'Read a commercial: its project.json as `project`, the `version` to send back with update_project, its voice `clips`, and whether its custom scenes are `trusted`.',
+      'Read a commercial: its project.json as `project`, the `version` to send back with update_project, its voice `clips`, and whether the code it carries — custom scenes and its own plugins — is `trusted`.',
     annotations: { readOnlyHint: true },
   })
   @Get('/:slug')
@@ -72,7 +73,7 @@ export class ProjectsController {
   @McpTool({
     name: 'update_project',
     description:
-      'Replace a project.json. Send the version from get_project; a stale one is refused with the current version. Custom scene code needs the user to trust it in the editor before it runs or renders: `trusted: false` in the answer means ask them to.',
+      'Replace a project.json. Send the version from get_project; a stale one is refused with the current version. Code a project carries — a custom scene script or one of its own plugins — needs the user to trust it in the editor before it runs or renders: `trusted: false` in the answer means ask them to.',
     inputSchema: z.object({
       project: z.record(z.string(), z.unknown()).describe('The whole project; see project_schema'),
       baseVersion: z.string().describe('The version this edit started from'),
@@ -93,7 +94,18 @@ export class ProjectsController {
 
   @Post('/:slug/trust')
   async setTrust(ctx: RequestContext) {
-    await this.setTrustUseCase.execute(ctx.params.slug, ctx.body?.trusted === true)
+    try {
+      await this.setTrustUseCase.execute(
+        ctx.params.slug,
+        ctx.body?.trusted === true,
+        typeof ctx.body?.version === 'string' ? ctx.body.version : undefined,
+      )
+    } catch (err) {
+      // 409, the same answer a stale write gets, carrying the version to reload.
+      if (err instanceof TrustMovedOn)
+        throw new ProblemException({ status: 409, detail: err.message, version: err.version })
+      throw err
+    }
     return reply.noContent()
   }
 

@@ -37,7 +37,9 @@ export class StartRenderUseCase {
       })
     }
     if (!(await this.trust.isTrusted(slug, project))) {
-      throw HttpException.forbidden('this project has custom scenes: trust it before rendering')
+      throw HttpException.forbidden(
+        'this project carries code of its own (custom scenes or plugins): trust it before rendering',
+      )
     }
     const asked: unknown[] = input.format === 'all' ? project.formats : [input.format]
     if (!asked.every((f): f is Format => typeof f === 'string' && f in FORMATS)) {

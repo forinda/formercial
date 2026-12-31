@@ -383,6 +383,27 @@ const Stage3dActionSchema = z.strictObject({
 })
 // Limits, so a project from someone else can't hang the browser that opens it.
 export const Stage3dActorsSchema = z.array(ActorSchema).max(500)
+
+/** What a plugin block hands its plugin. The plugin checks its own. */
+export const PluginPropsSchema = z.record(z.string(), z.unknown())
+
+/**
+ * Blocks a project brings with it.
+ *
+ * The script is code, and projects get shared, so none of it runs until the user
+ * trusts the project — the same gate custom scenes already pass, and the same
+ * hash, so a pulled change asks again.
+ */
+export const ProjectPluginsSchema = z.array(
+  z.strictObject({
+    /** A namespaced id, as every registered name needs: `myorg/gauge`. */
+    use: z.string(),
+    /** The plugin API it was written against; a mismatch is refused. */
+    api: z.number().int().positive(),
+    /** Module source exporting a block: `export function mount(root, b, ctx)`. */
+    script: z.string(),
+  }),
+)
 export const Stage3dTimelineSchema = z.array(Stage3dActionSchema).max(5000)
 export const Stage3dCameraSchema = z.strictObject({
   /** Isometric keeps things flat and parallel; perspective is like a real lens. */
@@ -684,7 +705,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     /** Which of the project's own plugins draws this, by its namespaced id. */
     use: z.string(),
     /** Whatever that plugin reads; it is the plugin's job to check its own. */
-    props: z.record(z.string(), z.unknown()).default({}),
+    props: PluginPropsSchema.default({}),
   }),
   z.strictObject({
     type: z.literal('stage3d'),
@@ -892,25 +913,7 @@ export const ProjectSchema = z
     captionStyle: z.enum(['lines', 'words']).default('lines'),
     /** Seconds of picture kept after a scene's voice ends, before the next scene. */
     pauseSeconds: z.number().min(0).max(5).default(1.3),
-    /**
-     * Blocks this project brings with it.
-     *
-     * The script is code, and projects get shared, so none of it runs until the
-     * user trusts the project — the same gate custom scenes already pass, and the
-     * same hash, so a pulled change asks again.
-     */
-    plugins: z
-      .array(
-        z.strictObject({
-          /** A namespaced id, as every registered name needs: `myorg/gauge`. */
-          use: z.string(),
-          /** The plugin API it was written against; a mismatch is refused. */
-          api: z.number().int().positive(),
-          /** Module source exporting a block: `export function mount(root, b, ctx)`. */
-          script: z.string(),
-        }),
-      )
-      .default([]),
+    plugins: ProjectPluginsSchema.default([]),
     scenes: z.array(SceneSchema).min(1),
   })
   .superRefine((p, ctx) => {

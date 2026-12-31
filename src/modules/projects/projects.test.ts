@@ -211,7 +211,10 @@ describe('projects api', () => {
       .post('/api/v1/projects/demo/renders')
       .send({ format: '16:9', driver: 'fake' })
       .expect(403)
-    await http.post('/api/v1/projects/demo/trust').send({ trusted: true }).expect(204)
+    await http
+      .post('/api/v1/projects/demo/trust')
+      .send({ trusted: true, version: (await http.get('/api/v1/projects/demo')).body.version })
+      .expect(204)
     expect((await http.get('/api/v1/projects/demo')).body.trusted).toBe(true)
     await http
       .post('/api/v1/projects/demo/renders')
@@ -403,7 +406,10 @@ describe('projects api', () => {
         .send({ project: first, baseVersion: version })
         .expect(200)
     ).body)
-    await http.post('/api/v1/projects/demo/trust').send({ trusted: true }).expect(204)
+    await http
+      .post('/api/v1/projects/demo/trust')
+      .send({ trusted: true, version: (await http.get('/api/v1/projects/demo')).body.version })
+      .expect(204)
     const edited = { ...first, scenes: [scene('export function draw(t) { t }')] }
     const res = await http
       .put('/api/v1/projects/demo')
@@ -455,5 +461,38 @@ describe('projects api', () => {
     expect(project.name).toBe('Py Ad')
     expect(project.scenes[0].id).toBe('hook')
     await http.post('/api/v1/projects').send({ name: 'X', preset: 'cobol' }).expect(400)
+  })
+})
+
+describe('trusting a project is tied to what was shown', () => {
+  test('a stale version is refused, and the current one works', async () => {
+    const http = await boot()
+    const url = '/api/v1/projects/demo'
+    const withPlugin = {
+      ...(await http.get(url)).body.project,
+      plugins: [{ use: 'myorg/g', api: 1, script: 'export function mount(){ return () => {} }' }],
+    }
+    const { body: saved } = await http
+      .put(url)
+      .send({ project: withPlugin, baseVersion: (await http.get(url)).body.version })
+      .expect(200)
+
+    // The version the user was shown is gone: something was saved in between, so
+    // trusting now would authorise code nobody read.
+    await http.post(`${url}/trust`).send({ trusted: true, version: 'an-older-one' }).expect(409)
+    expect((await http.get(url)).body.trusted).toBe(false)
+
+    // A decision about what is actually there is recorded.
+    await http.post(`${url}/trust`).send({ trusted: true, version: saved.version }).expect(204)
+    expect((await http.get(url)).body.trusted).toBe(true)
+  })
+
+  test('withdrawing trust never needs a version', async () => {
+    // Taking it away is always safe, and must not be blocked by a stale one.
+    const http = await boot()
+    await http
+      .post('/api/v1/projects/demo/trust')
+      .send({ trusted: false, version: 'anything' })
+      .expect(204)
   })
 })

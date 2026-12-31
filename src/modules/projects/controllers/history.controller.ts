@@ -36,7 +36,7 @@ export class HistoryController {
   @McpTool({
     name: 'restore_revision',
     description:
-      'Put a project back to a step from list_history, exactly as it was. Nothing is lost: the step it leaves stays in the history. Custom scene code that differs from what the user trusted needs trusting again.',
+      'Put a project back to a step from list_history, exactly as it was. Nothing is lost: the step it leaves stays in the history. Code that differs from what the user trusted — a custom scene script, a plugin, or what a plugin block passes it — needs trusting again.',
     inputSchema: z.object({
       id: z.number().int().describe('A step id from list_history'),
       baseVersion: z.string().optional().describe('Refuse if the project has changed since this'),

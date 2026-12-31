@@ -36,7 +36,12 @@ export async function api<T = unknown>(
   const body = text ? JSON.parse(text) : undefined
   if (!res.ok) {
     const missing = body?.missing?.length ? ` (missing: ${body.missing.join(', ')})` : ''
-    throw new Error(`${body?.detail ?? `request failed (${res.status})`}${missing}`)
+    // The status and body travel with the error: a 409 carries the version the
+    // caller has to catch up to, and throwing only its text loses that.
+    throw Object.assign(
+      new Error(`${body?.detail ?? `request failed (${res.status})`}${missing}`),
+      { status: res.status, body },
+    )
   }
   return body as T
 }
