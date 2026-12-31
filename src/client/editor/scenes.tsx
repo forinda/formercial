@@ -48,6 +48,8 @@ import {
   type Project,
   type Scene,
 } from '@/core/project/project'
+import { blockDef } from '@/player/blocks'
+import { SchemaForm } from './schema-form'
 import { Button } from '@/client/components/ui/button'
 import { Input } from '@/client/components/ui/input'
 import { Select } from '@/client/components/ui/select'
@@ -999,6 +1001,31 @@ function BlockForm({
           {number('at', 'Appears at (s)')}
         </>
       )
+    default: {
+      // A block a plugin registered. The built-ins above all have their own
+      // form; this one has whatever its schema says, which is better than the
+      // nothing that used to render here.
+      //
+      // `block` is `never` to the compiler, and the cast is the point: the cases
+      // above cover every built-in type, so removing one still breaks the build.
+      // A registered type widens the union when a project is parsed, not when
+      // this file is compiled, so it can only arrive here untyped.
+      const plugin = block as { type: string }
+      const schema = blockDef(plugin.type)?.schema
+      if (!schema)
+        return (
+          <p className="text-muted-foreground text-xs">
+            Nothing here knows how to edit a “{plugin.type}” block.
+          </p>
+        )
+      return (
+        <SchemaForm
+          schema={schema}
+          value={block as unknown as Record<string, unknown>}
+          onChange={set}
+        />
+      )
+    }
   }
 }
 
