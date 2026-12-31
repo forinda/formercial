@@ -16,6 +16,9 @@ const secondsToSay = (spoken: string) => spoken.trim().split(/\s+/).length / 2.5
 
 // A Record, so adding a block type won't compile until the showcase is checked for it.
 const BLOCK_TYPES: Record<Block['type'], true> = {
+  // Not in the showcase: a plugin block needs a plugin, and the showcase is the
+  // tour of what ships here.
+  plugin: true,
   eyebrow: true,
   headline: true,
   text: true,
@@ -185,11 +188,12 @@ describe('presets', () => {
     const project = presets().find((p) => p.id === 'showcase')!.project
     const blocks = blocksOf(project)
 
-    test('uses every block type, except icons, GIFs and 3D', () => {
-      // Icons and GIFs are files a project adds, and 3D needs a GPU, which tests don't have.
-      const wanted = Object.keys(BLOCK_TYPES).filter(
-        (type) => type !== 'icon' && type !== 'gif' && type !== 'stage3d',
-      )
+    test('uses every block type, except icons, GIFs, 3D and plugins', () => {
+      // Icons and GIFs are files a project adds, and 3D needs a GPU, which tests
+      // don't have. A plugin block needs a plugin, and the showcase is the tour
+      // of what ships here.
+      const skip = new Set(['icon', 'gif', 'stage3d', 'plugin'])
+      const wanted = Object.keys(BLOCK_TYPES).filter((type) => !skip.has(type))
       expect(new Set(blocks.map((b) => b.type))).toEqual(new Set(wanted))
     })
 

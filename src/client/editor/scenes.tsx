@@ -181,6 +181,7 @@ function RowsField(props: { id: string; value: number; onChange: (rows: number) 
 }
 
 const BLANK: { [T in Block['type']]: Extract<Block, { type: T }> } = {
+  plugin: { type: 'plugin', use: '', props: {} },
   eyebrow: { type: 'eyebrow', text: 'Eyebrow' },
   headline: { type: 'headline', text: 'Headline', accent: '' },
   text: { type: 'text', text: 'Some text.' },

@@ -771,6 +771,25 @@ function codeRing(text: HTMLElement) {
  * it answers for registered blocks too. Nothing outside this file reads it.
  */
 const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
+  /**
+   * Stands in for a block the project brings itself.
+   *
+   * The player swaps in the project's own plugin before this is reached, so this
+   * draws only when there is nothing to swap in: the project names a plugin it
+   * does not carry, or the plugin failed to compile. It says which, rather than
+   * leaving a blank where a block should be.
+   */
+  plugin: defineBlock({
+    type: 'plugin',
+    css: `
+.block-missing { font-family: var(--mono); font-size: calc(1.1 * var(--u)); color: var(--muted); border: 1px dashed currentColor; border-radius: .4em; padding: .6em .8em }
+`,
+    needs: (b) => b.at ?? 0,
+    mount(root, b) {
+      root.append(el('div', 'block-missing', `No plugin “${esc(b.use)}” in this project.`))
+      return () => {}
+    },
+  }),
   eyebrow: defineBlock({
     type: 'eyebrow',
     css: `

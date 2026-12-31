@@ -7,6 +7,7 @@ import { FORMATS, type Format, type Project, type Scene } from '@/core/project/p
 import type { Timeline, TimelineScene } from '@/core/project/timeline'
 import { type BlockCtx, type BlockDef, blockCss, blockDef, reveal } from './blocks'
 import { compileDraw } from './custom'
+import { asBlockDef, projectPlugins } from './project-plugins'
 import { esc } from './highlight'
 import { SCENE_CSS, STAGE_CSS, UNIT, boxColors } from './styles'
 import {
@@ -21,7 +22,7 @@ export interface Player {
   frame(t: number): void
   destroy(): void
   errors: Map<string, Error>
-  /** Custom scenes not run because the project isn't trusted. */
+  /** Custom scenes, and blocks from the project's own plugins, not run because the project isn't trusted. */
   locked: string[]
   /** Every image a block shows has loaded, or been noted in `errors`. */
   loaded(): Promise<void>
@@ -47,7 +48,14 @@ export function sceneNeeds(scene: Scene, read = 1): number {
 
 /** The scene's shared rules plus every registered block's own, built when asked
  * so a block registered at boot is in it. */
-const sheet = () => `${SCENE_CSS}\n${blockCss()}`
+/**
+ * The scene stylesheet, plus any CSS the project's own plugins bring.
+ *
+ * A plugin's CSS goes in the scene's shadow root with everything else, so it
+ * cannot reach the rest of the page — and it is only ever passed in for a
+ * project the user has trusted.
+ */
+const sheet = (pluginCss = '') => `${SCENE_CSS}\n${blockCss()}${pluginCss}`
 
 const round = (x: number) => Math.round(x * 1000) / 1000
 
@@ -96,6 +104,13 @@ export function createPlayer(
 
   const errors = new Map<string, Error>()
   const lockedScenes: string[] = []
+  // The project's own plugins, compiled once, and only for a project the user has
+  // trusted — their scripts are code the project carries, under the same gate as
+  // a custom scene's. Untrusted, the map stays empty and every plugin block falls
+  // back to the built-in stand-in, which says so on screen.
+  const plugins = opts.trusted ? projectPlugins(project) : { blocks: new Map(), failed: [] }
+  for (const { use, why } of plugins.failed) errors.set(`plugin ${use}`, new Error(why))
+  const pluginCss = [...plugins.blocks.values()].map((p) => p.css ?? '').join('\n')
   const loading: Promise<void>[] = []
   const cleanups: (() => void)[] = []
   let destroyed = false
@@ -146,7 +161,7 @@ export function createPlayer(
     }
     let draw: (local: number) => void = () => {}
     if (scene.kind === 'blocks') {
-      root.innerHTML = `<style>${sheet()}</style><div class="scene"><div class="stack"></div></div>`
+      root.innerHTML = `<style>${sheet(pluginCss)}</style><div class="scene"><div class="stack"></div></div>`
       const frame = root.querySelector<HTMLElement>('.scene')!
       const body = root.querySelector<HTMLElement>('.stack')!
       const draws = scene.blocks.map((block) => {
@@ -154,7 +169,13 @@ export function createPlayer(
         wrap.className = 'block'
         body.append(wrap)
         try {
-          const def = defOf(block.type)
+          // A plugin block is drawn by the project's own plugin when there is one
+          // to draw it; otherwise defOf gives the stand-in that says there isn't.
+          const own =
+            block.type === 'plugin' ? plugins.blocks.get((block as { use: string }).use) : undefined
+          if (block.type === 'plugin' && !own && !opts.trusted)
+            lockedScenes.push(`${scene.id}/${(block as { use: string }).use}`)
+          const def = own ? asBlockDef(own) : defOf(block.type)
           const paint = (
             def.mount as (r: HTMLElement, b: typeof block, c: BlockCtx) => (l: number) => void
           )(wrap, block, ctx)
@@ -190,7 +211,7 @@ export function createPlayer(
     } else if (!opts.trusted) {
       lockedScenes.push(scene.id)
       const css = document.createElement('style')
-      css.textContent = sheet()
+      css.textContent = sheet(pluginCss)
       const locked = document.createElement('div')
       locked.className = 'scene scene-locked'
       locked.textContent = `Custom scene "${scene.id}" isn't run until you trust this project.`
@@ -198,7 +219,7 @@ export function createPlayer(
     } else {
       // textContent, so the scene's CSS can't close the <style> and add markup.
       const css = document.createElement('style')
-      css.textContent = `${sheet()}${scene.css}`
+      css.textContent = `${sheet(pluginCss)}${scene.css}`
       const body = document.createElement('div')
       body.className = 'scene custom'
       body.innerHTML = scene.html

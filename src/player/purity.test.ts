@@ -25,6 +25,9 @@ function samples(): Map<string, Block> {
 const EXTRA: Record<string, unknown> = {
   icon: { type: 'icon', size: 8, items: [{ path: 'media/a.svg', label: 'Go' }] },
   gif: { type: 'gif', path: 'media/a.gif', frames: 4, fps: 8 },
+  // The stand-in, with no plugin to swap in: what a project naming a plugin it
+  // does not carry actually draws.
+  plugin: { type: 'plugin', use: 'myorg/gauge', props: {} },
 }
 
 /**
