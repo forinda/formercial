@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { parseProject, Stage3dCameraFieldSchema } from '@/core/project/project'
 import {
+  bokehAt,
   cameraOf,
   clipProblem,
   stage3dLength,
@@ -339,6 +340,86 @@ describe('rig verbs', () => {
     expect(stageAt(b, 1).actors.get('belt')!.position).toEqual([3, 0, 0])
     expect(stageAt(b, 1).actors.get('crate')!.position).toEqual([0, 1, 0])
     expect(stageAt(b, 2).actors.get('crate')!.position).toEqual([0, 1, 0])
+  })
+})
+
+describe('the post-processing chain', () => {
+  test('it is off unless the world asks for it', () => {
+    const plain = block([person], [], {})
+    expect(plain.world.post).toBeUndefined()
+  })
+
+  test('each effect defaults to off, so naming one does not turn on the others', () => {
+    const b = parseProject({
+      version: 1,
+      name: 'x',
+      formats: ['16:9'],
+      voice: { tts: 'en-US-AvaNeural', rate: '+0%' },
+      theme: {
+        colors: {
+          bg: '#000',
+          panel: '#000',
+          line: '#000',
+          fg: '#fff',
+          muted: '#fff',
+          accent: '#fff',
+          good: '#fff',
+          bad: '#fff',
+        },
+        fonts: { display: 'A', body: 'B', mono: 'C' },
+      },
+      scenes: [
+        {
+          id: 's',
+          kind: 'blocks',
+          caption: '',
+          blocks: [{ type: 'stage3d', actors: [person], world: { post: { bloom: 1.2 } } }],
+        },
+      ],
+    })
+    const scene = b.scenes[0]
+    if (scene.kind !== 'blocks') throw new Error('not blocks')
+    const world = (scene.blocks[0] as Stage3d).world
+    expect(world.post).toEqual({ bloom: 1.2, bloomFrom: 0.85, grain: 0, depth: 0 })
+  })
+})
+
+describe('depth of field', () => {
+  test("focus is the camera's own distance to what it looks at", () => {
+    // So the subject stays sharp through a move, without a second set of numbers
+    // to keep in step with the camera's.
+    const camera = {
+      position: [0, 0, 0] as [number, number, number],
+      target: [0, 0, 12] as [number, number, number],
+    }
+    expect(bokehAt({ depth: 1 }, camera).focus).toBeCloseTo(12, 5)
+    expect(bokehAt({ depth: 1 }, { ...camera, position: [3, 4, 0] }).focus).toBeCloseTo(13, 5)
+  })
+
+  test('a camera sitting on its own target still has a focus distance', () => {
+    // Focus 0 is a division by zero in the pass; nothing stops a project writing
+    // a camera and a target at the same point.
+    const same = {
+      position: [2, 2, 2] as [number, number, number],
+      target: [2, 2, 2] as [number, number, number],
+    }
+    expect(bokehAt({ depth: 1 }, same).focus).toBeGreaterThan(0)
+  })
+
+  test('depth scales the blur, and 0 is no blur at all', () => {
+    const camera = {
+      position: [0, 0, 0] as [number, number, number],
+      target: [0, 0, 10] as [number, number, number],
+    }
+    const off = bokehAt({ depth: 0 }, camera)
+    expect([off.aperture, off.maxblur]).toEqual([0, 0])
+    const half = bokehAt({ depth: 0.5 }, camera)
+    const full = bokehAt({ depth: 1 }, camera)
+    expect(half.aperture).toBeCloseTo(full.aperture / 2, 8)
+    expect(half.maxblur).toBeCloseTo(full.maxblur / 2, 8)
+    // And well under BokehPass's own defaults, which smear the whole frame.
+    expect(full.aperture).toBeLessThan(0.025)
+    expect(full.maxblur).toBeLessThan(1)
   })
 })
 

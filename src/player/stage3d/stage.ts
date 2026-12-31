@@ -15,6 +15,7 @@ import { type Built, actorBuilder, registerActorBuilder } from './actors'
 import { isDecoderUrl, modelMayLoad } from './model-url'
 import { CLIPS, makePerson } from './person'
 import {
+  bokehAt,
   clipProblem,
   stageAt,
   stageProblems,
@@ -795,6 +796,15 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
   camera.near = 0.1
   camera.far = 400
   const copy = canvas.getContext('2d')!
+  // Loaded only when a scene asks for it: the passes are another 120 kB of
+  // lookup textures on top of three itself, and most 3D scenes want none of them.
+  const chain = b.world.post
+    ? await import('./post').then(({ postChain }) =>
+        postChain(gl, scene, camera, b.world.post!, ctx.width, ctx.height),
+      )
+    : undefined
+  if (chain) ctx.onDestroy(() => chain.composer.dispose())
+  let ratio = 0
 
   return (seconds: number) => {
     const state = stageAt(b, seconds)
@@ -844,9 +854,30 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
     // Supersampled here and not page-wide: deviceScaleFactor: 2 costs +156% per
     // frame and text already gets grayscale antialiasing at 1x, so the 3D canvas
     // is the only part of the frame that gains from it.
-    gl.setPixelRatio(softwareGl ? 1 : SUPERSAMPLE)
+    const want = softwareGl ? 1 : SUPERSAMPLE
+    gl.setPixelRatio(want)
     gl.toneMappingExposure = b.world.exposure
-    gl.render(scene, camera)
+    if (chain) {
+      // Only when it changes: setting it resizes every target in the chain, and
+      // it changes at most once, when the first frame finds out the GL is
+      // software and drops the supersample.
+      if (ratio !== want) {
+        chain.composer.setPixelRatio(want)
+        ratio = want
+      }
+      if (chain.bokeh) {
+        const dof = bokehAt(b.world.post!, state.camera)
+        // BokehPass types its uniforms as a plain object, so each is reached by
+        // name rather than through a shape three does not declare.
+        const u = chain.bokeh.uniforms as Record<string, { value: number }>
+        u.focus.value = dof.focus
+        u.aperture.value = dof.aperture
+        u.maxblur.value = dof.maxblur
+      }
+      if (chain.film) chain.film.uniforms.time.value = seconds
+      // 0, so the grain's own clock never advances: the line above is its time.
+      chain.composer.render(0)
+    } else gl.render(scene, camera)
     // Drawn down to the frame's own size, which is where the supersampling
     // actually happens: without the destination size the oversized buffer would
     // be copied pixel for pixel and the frame would be a crop of the top-left

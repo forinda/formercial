@@ -141,6 +141,27 @@ Other shapes keep the width of the 16:9 picture, so nothing is cut off the sides
 | `floor` | | A floor color; leave it out for no floor |
 | `exposure` | `1` | Overall brightness |
 | `shadowReach` | `24` | How far from the target shadows reach. Keep it near the size of your scene, for sharper shadows |
+| `env` | | An HDRI in the project, like `media/sky.hdr`, as the light around everything |
+| `post` | | Post-processing. See below |
+
+### Post-processing
+
+Write `post` and the frame goes through a chain of effects on its way out. Leave it out and it doesn't — each effect costs a pass over the picture, and every one of them defaults to off, so naming one doesn't quietly turn on the others.
+
+```json
+"world": { "light": "studio", "post": { "bloom": 0.6, "depth": 0.5, "grain": 0.12 } }
+```
+
+| Field | Default | What it does |
+|---|---|---|
+| `bloom` | `0` | How much bright things spill into what's around them. `0.4` to `0.8` for a lit product; past `1.5` it's a dream sequence |
+| `bloomFrom` | `0.85` | How bright a thing has to be before it spills at all |
+| `depth` | `0` | How soft everything away from the subject goes. Focus follows the camera's own `target`, so it stays on the subject through a move |
+| `grain` | `0` | Film grain. A little (`0.1`) also stops a flat gradient banding |
+
+Bloom is worth it once the lighting is: on an unlit scene it just brightens grey. Try `"light": "studio"` with an HDRI first.
+
+The chain changes how edges are smoothed — with it, the picture is antialiased by SMAA at the end instead of by the browser while drawing. The renderer is already supersampled twice over, so the difference is small, but it's not nothing: compare one scene both ways before applying it to a whole video.
 
 ## Real models
 
