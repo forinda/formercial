@@ -808,3 +808,58 @@ describe('the code view scrolls rather than tears', () => {
     expect(scrollAt(20)).toBeGreaterThan(0)
   })
 })
+
+describe('a transition longer than the scenes it sits between', () => {
+  // The first scene is a second long — a headline needs only its reveal, so
+  // minSeconds decides it. The second asks for a five-second fade, longer than
+  // that scene can give.
+  const long = project([
+    {
+      id: 'p',
+      kind: 'blocks',
+      minSeconds: 1,
+      caption: '',
+      blocks: [{ type: 'headline', text: 'Before' }],
+    },
+    {
+      id: 'n',
+      kind: 'blocks',
+      minSeconds: 4,
+      caption: '',
+      transition: 'fade',
+      transitionSeconds: 5,
+      blocks: [{ type: 'text', text: 'After' }],
+    },
+  ])
+  const under = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-scene="p"]')!
+
+  test('is cut to what the shorter of them can give', () => {
+    const { host, player, timeline } = mount(long)
+    const start = timeline.scenes[1]!.start
+    // However long the engine made that scene, the five seconds asked for are
+    // longer, which is the case this is about.
+    const leaving = timeline.scenes[0]!.length
+    expect(leaving).toBeLessThan(5)
+
+    // Still crossing, a third of the way through it.
+    player.frame(start + leaving * 0.3)
+    expect(under(host).style.visibility).toBe('visible')
+
+    // And done once that scene's own length is up, rather than running five
+    // seconds and drawing it past its end — where a looping GIF or the blinking
+    // caret lands on a phase it has nowhere else.
+    player.frame(start + leaving * 1.05)
+    expect(under(host).style.visibility).toBe('hidden')
+  })
+
+  test('a transition that fits is left alone', () => {
+    const [, second] = long.scenes
+    const fits = project([long.scenes[0]!, { ...second!, transitionSeconds: 0.5 }])
+    const { host, player, timeline } = mount(fits)
+    const start = timeline.scenes[1]!.start
+    player.frame(start + 0.3)
+    expect(under(host).style.visibility, 'still crossing at 0.3 of 0.5').toBe('visible')
+    player.frame(start + 0.6)
+    expect(under(host).style.visibility, 'and done at 0.6').toBe('hidden')
+  })
+})
