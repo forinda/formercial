@@ -104,11 +104,14 @@ jobs:
           registry-url: https://registry.npmjs.org
       # A tag, never a branch or a dispatch: a release is the only thing that
       # publishes, and a dispatch is a dry run whatever its input says.
+      # ./ and not a bare path: an unmatched glob reaches npm as written, and
+      # "tarball/formercial-*.tgz" could be read as a package to fetch rather
+      # than a file to send. --ignore-scripts because publishing runs nothing.
       - name: Publish
         if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
-        run: npm publish --provenance --access public tarball/formercial-*.tgz
+        run: npm publish --provenance --access public --ignore-scripts ./tarball/formercial-*.tgz
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Dry run
         if: github.event_name != 'push'
-        run: npm publish --dry-run --access public tarball/formercial-*.tgz
+        run: npm publish --dry-run --access public --ignore-scripts ./tarball/formercial-*.tgz
