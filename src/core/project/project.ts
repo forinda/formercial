@@ -252,6 +252,23 @@ const surface = {
   coat: z.number().min(0).max(1).default(0),
   /** How strongly it lights itself. */
   glow: z.number().min(0).default(0),
+  /**
+   * How much light passes through it: 1 is glass, 0 is solid.
+   *
+   * This is what makes glass and liquid, and it needs something around the
+   * scene to refract — which every light mode now has.
+   */
+  through: z.number().min(0).max(1).default(0),
+  /** How much it bends what passes through. 1.5 is glass, 1.33 water, 2.4 diamond. */
+  ior: z.number().min(1).max(2.5).default(1.5),
+  /** How thick it is for light crossing it, in world units. Flat glass can stay 0. */
+  thickness: z.number().min(0).default(0),
+  /** A soft retroreflective bloom at the edges: velvet, wool, dust. */
+  sheen: z.number().min(0).max(1).default(0),
+  /** A thin film that splits light into colour: soap, oil, anodised metal. */
+  iridescence: z.number().min(0).max(1).default(0),
+  /** Stretches the highlight in one direction: brushed and spun metal. */
+  anisotropy: z.number().min(0).max(1).default(0),
 }
 const positive = z.number().positive()
 const BUILT_IN_ACTORS = z.discriminatedUnion('kind', [
@@ -328,8 +345,37 @@ const BUILT_IN_ACTORS = z.discriminatedUnion('kind', [
     /** A self-contained .glb file in the project, with any animation clips it holds. */
     path: z
       .string()
-      .regex(/^media\/[\w./-]+\.glb$/)
+      // .glb only, and said so rather than left to a regex message: a .gltf
+      // keeps its data and textures in files beside it, and a model is loaded
+      // with sibling fetches forbidden, so one could never work here however
+      // valid it is.
+      .regex(
+        /^media\/[\w./-]+\.glb$/,
+        'a model is a self-contained .glb under media/ — a .gltf with its .bin and textures beside it cannot be loaded',
+      )
       .refine((p) => !p.includes('..'), 'a model path stays inside media/'),
+    /**
+     * Material settings laid over every mesh the model brings.
+     *
+     * Only what is written here is changed, so a model keeps its own textures
+     * and the rest of its materials: this is how a model is brought to the
+     * project's colours instead of arriving exactly as it was exported.
+     */
+    surface: z
+      .strictObject({
+        color: hex.optional(),
+        rough: z.number().min(0).max(1).optional(),
+        metal: z.number().min(0).max(1).optional(),
+        coat: z.number().min(0).max(1).optional(),
+        glow: z.number().min(0).optional(),
+        through: z.number().min(0).max(1).optional(),
+        ior: z.number().min(1).max(2.5).optional(),
+        thickness: z.number().min(0).optional(),
+        sheen: z.number().min(0).max(1).optional(),
+        iridescence: z.number().min(0).max(1).optional(),
+        anisotropy: z.number().min(0).max(1).optional(),
+      })
+      .optional(),
   }),
 ])
 
@@ -455,6 +501,19 @@ export const Stage3dWorldSchema = z.strictObject({
   /** Color of a floor at height 0; leave it out for no floor. */
   floor: hex.optional(),
   exposure: positive.default(1),
+  /**
+   * An HDRI in the project, like `media/sky.hdr`, used as the light around
+   * everything.
+   *
+   * Without one every light mode still gets image-based lighting from a built-in
+   * room, because a PBR material with nothing around it reads black in its
+   * metal and reflects nothing at all.
+   */
+  env: z
+    .string()
+    .regex(/^media\/[\w./-]+\.(hdr|exr)$/, 'an environment is a .hdr or .exr under media/')
+    .refine((p) => !p.includes('..'), 'an environment path stays inside media/')
+    .optional(),
   /** How far from the target shadows reach, in world units. */
   shadowReach: positive.default(24),
 })

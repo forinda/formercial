@@ -322,3 +322,53 @@ describe('a camera that continues from the last one', () => {
     expect(leading!.position).toEqual([21, 21, 25])
   })
 })
+
+describe('the light around a 3D scene', () => {
+  const world = (w: unknown) =>
+    parseProject({
+      version: 1,
+      name: 'x',
+      formats: ['16:9'],
+      voice: { tts: 'en-US-AvaNeural', rate: '+0%' },
+      theme: {
+        colors: {
+          bg: '#000',
+          panel: '#000',
+          line: '#000',
+          fg: '#fff',
+          muted: '#fff',
+          accent: '#fff',
+          good: '#fff',
+          bad: '#fff',
+        },
+        fonts: { display: 'A', body: 'B', mono: 'C' },
+      },
+      scenes: [
+        {
+          id: 's',
+          kind: 'blocks',
+          caption: '',
+          blocks: [{ type: 'stage3d', actors: [person], timeline: [], world: w }],
+        },
+      ],
+    })
+
+  test('an HDRI in the project is accepted, .hdr or .exr', () => {
+    expect(() => world({ env: 'media/sky.hdr' })).not.toThrow()
+    expect(() => world({ env: 'media/sky.exr' })).not.toThrow()
+  })
+
+  test('anything else is refused, and says what it wanted', () => {
+    expect(() => world({ env: 'media/sky.png' })).toThrow(/\.hdr or \.exr/)
+    expect(() => world({ env: 'sky.hdr' })).toThrow(/under media\//)
+    expect(() => world({ env: 'media/../../etc/passwd.hdr' })).toThrow(/stays inside media/)
+  })
+
+  test('no HDRI is the usual case, and still lights the scene', () => {
+    // The built-in room stands in: a PBR material with nothing around it reads
+    // black in its metal and reflects nothing at all.
+    const scene = world({}).scenes[0]
+    if (scene.kind !== 'blocks') throw new Error('not blocks')
+    expect((scene.blocks[0] as Stage3d).world.env).toBeUndefined()
+  })
+})

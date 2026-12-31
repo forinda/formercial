@@ -285,6 +285,9 @@ A 3D scene as data: actors, a timeline, a camera and a world. It fills the whole
 |---|---|---|---|
 | `actors` | array | required | What's in the scene, each with a `kind` and an `id` |
 | `timeline` | array | `[]` | What happens: `at`, `actor`, then `move`, `clip`, `open` and so on |
+| actor `surface` | numbers | see below | `color`, `rough`, `metal`, `coat`, `glow`, plus `through` (glass), `ior`, `thickness`, `sheen` (velvet, wool), `iridescence` (soap, oil, anodised metal) and `anisotropy` (brushed metal). |
+| model `surface` | object | — | The same settings, each optional, laid over every material the model brought. Only what is written changes, so its textures survive — this is how a model is brought to the project's colours. |
+| `world.env` | path | built-in room | A `.hdr` or `.exr` in the project, used as the light around everything. Every light mode gets image-based lighting either way. |
 | `camera` | object or `"continue"` | isometric | `view`, `position`, `target`, `size`, `fov`, `tallZoom`. `"continue"` starts where the previous 3D scene's camera ended, for a match cut. |
 | `world` | object | day | `light`, `background`, `gradient`, `floor`, `exposure`, `shadowReach` |
 | `at` | number | `0` | Seconds into the scene that it appears and its timeline starts |
