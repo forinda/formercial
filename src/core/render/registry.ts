@@ -1,5 +1,6 @@
 // Render drivers and voice providers by name: the built-ins plus whatever
 // src/formercial.config.ts adds.
+import { checkApi, checkPluginId } from '@/core/plugin-id'
 import { registerTransitions } from '@/player/transitions'
 import transitions from '@/transitions.config'
 import '@/actors.config'
@@ -12,6 +13,26 @@ import { chromiumFfmpeg, chromiumNvenc } from './chromium-ffmpeg'
 import type { RenderDriver } from './driver'
 
 export type FormercialConfig = { drivers?: RenderDriver[]; voices?: VoiceProvider[] }
+
+/**
+ * A render driver of your own.
+ *
+ * `api` says which plugin API it was built against, and a mismatch is refused
+ * here, at boot, rather than part-way through a render. The name needs a scope,
+ * as every registered name does.
+ */
+export function defineDriver(spec: RenderDriver & { api: number }): RenderDriver {
+  checkPluginId('render driver', spec.name)
+  checkApi('render driver', spec.name, spec.api)
+  return spec
+}
+
+/** A voice provider of your own; see defineDriver for `api` and the name. */
+export function defineVoice(spec: VoiceProvider & { api: number }): VoiceProvider {
+  checkPluginId('voice provider', spec.name)
+  checkApi('voice provider', spec.name, spec.api)
+  return spec
+}
 export type Registry = { drivers: Map<string, RenderDriver>; voices: Map<string, VoiceProvider> }
 
 export const defineConfig = (config: FormercialConfig): FormercialConfig => config

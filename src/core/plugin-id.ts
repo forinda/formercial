@@ -31,3 +31,22 @@ export function checkPluginId(kind: string, id: string): void {
   if (RESERVED.includes(scope))
     throw new Error(`"${scope}/" is reserved for what ships with formercial; pick your own scope`)
 }
+
+/**
+ * What a plugin is built against.
+ *
+ * Raise this whenever a shape a plugin receives changes incompatibly — `BlockCtx`,
+ * `RenderJob`, what `speak` is handed or must return. A plugin built against an
+ * older one otherwise fails somewhere in the middle of a render, with an error
+ * about a missing field rather than about its own age.
+ */
+export const PLUGIN_API = 1
+
+export function checkApi(kind: string, name: string, api: number): void {
+  if (api === PLUGIN_API) return
+  throw new Error(
+    `the ${kind} "${name}" is built for formercial's plugin API ${api}, and this build speaks ${PLUGIN_API}${
+      api < PLUGIN_API ? ': it needs updating' : ': this formercial needs updating'
+    }`,
+  )
+}
