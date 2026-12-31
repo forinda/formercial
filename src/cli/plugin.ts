@@ -15,7 +15,7 @@ import { MIN_TEXT_PX, smallText, type SmallText } from '@/core/project/doodle-la
 import { voiceProject } from '@/core/voice/voice-project'
 import { FormercialSettings, checkFps } from '@/core/settings'
 import { createTrust } from '@/core/storage/trust'
-import { PRESETS, fromPreset, storePresetFonts } from '@/presets'
+import { fromPreset, presets, storePresetFonts } from '@/presets'
 import { openWorkspace } from '@/core/storage/open'
 
 /** One line per doodle whose words are too small to read in a format. */
@@ -123,7 +123,12 @@ export function formercialCliPlugin(config: FormercialConfig): KickCliPlugin {
       group
         .command('new <name>')
         .description('Create a project: one starter scene, or a preset')
-        .option('--preset <id>', `start from a preset: ${PRESETS.map((p) => p.id).join(', ')}`)
+        .option(
+          '--preset <id>',
+          `start from a preset: ${presets()
+            .map((p) => p.id)
+            .join(', ')}`,
+        )
         .action(async (name: string, opts: { preset?: string }) => {
           const { root, slug, ws } = open(slugFrom(name))
           const { voice } = FormercialSettings.get()

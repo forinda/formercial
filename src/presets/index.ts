@@ -2,6 +2,7 @@
 // lesson teaches one thing, ready to reword for your own topic. Every code sample
 // and its output is real, so a preset can be rendered as-is.
 import { storeGoogleFont } from '@/core/assets/fonts'
+import { checkPluginId } from '@/core/plugin-id'
 import { parseProject, type Project } from '@/core/project/project'
 import type { Workspace } from '@/core/storage/workspace'
 import { doodleLesson, fit } from './doodle'
@@ -1369,7 +1370,7 @@ const showcase = parseProject({
   ],
 })
 
-export const PRESETS: Preset[] = [
+const BUILT_IN: Preset[] = [
   {
     id: 'showcase',
     title: 'Everything Formercial can do',
@@ -1407,10 +1408,27 @@ export const PRESETS: Preset[] = [
   },
 ]
 
+const BY_ID = new Map<string, Preset>(BUILT_IN.map((p) => [p.id, p]))
+
+/**
+ * Add a starting point of your own. Most of what makes a block approachable is
+ * having something to open and change, so a plugin that ships blocks usually
+ * wants to ship a preset using them — which means its blocks must be registered
+ * before this is called, since the project is read through the schema.
+ */
+export function registerPreset(preset: Preset) {
+  checkPluginId('preset', preset.id)
+  if (BY_ID.has(preset.id)) throw new Error(`two presets are named "${preset.id}"`)
+  BY_ID.set(preset.id, preset)
+}
+
+/** Every starting point this build offers, built in or registered. */
+export const presets = (): Preset[] => [...BY_ID.values()]
+
 /** A new project from a preset, under the given name. */
 export function fromPreset(id: string, name: string, voice?: string): Project {
-  const preset = PRESETS.find((p) => p.id === id)
-  if (!preset) throw new Error(`no preset "${id}": choose ${PRESETS.map((p) => p.id).join(', ')}`)
+  const preset = BY_ID.get(id)
+  if (!preset) throw new Error(`no preset "${id}": choose ${[...BY_ID.keys()].join(', ')}`)
   const project = structuredClone(preset.project)
   return parseProject({
     ...project,
@@ -1431,7 +1449,7 @@ export async function storePresetFonts(
   id: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<void> {
-  const preset = PRESETS.find((p) => p.id === id)
+  const preset = BY_ID.get(id)
   if (!preset) return
   const { display, body, mono } = preset.project.theme.fonts
   for (const family of new Set([display, body, mono])) {
