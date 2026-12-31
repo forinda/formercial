@@ -1,6 +1,8 @@
 // The built-in blocks. Each one builds its DOM once and returns a draw(local)
 // that sets everything from the scene's local time, so the same time always
 // draws the same frame.
+import type { z } from 'zod'
+import { registerBlockSchema } from '@/core/project/project'
 import type { Block, Format, Theme } from '@/core/project/project'
 import { doodleArt } from '@/core/project/doodle-layout'
 import { esc, highlight, terminal } from './highlight'
@@ -24,6 +26,12 @@ export interface BlockDef<B extends Block> {
   type: B['type']
   needs(b: B): number
   mount(root: HTMLElement, b: B, ctx: BlockCtx): (local: number) => void
+  /**
+   * The shape a scene writes to ask for this block. The nineteen built-in ones
+   * are already in the schema's own list, so only a registered block needs it —
+   * without it nothing can name the block, whatever the player can draw.
+   */
+  schema?: z.ZodObject
   /** Rules for one shape of frame, written plainly: the composer adds the host
    * selector, so a block says how it looks in 9:16 without repeating it per rule. */
   formats?: Partial<Record<Format, string>>
@@ -1523,6 +1531,9 @@ const BY_TYPE = new Map<string, BlockDef<Block>>(
  */
 export function registerBlock(def: BlockDef<Block>) {
   if (BY_TYPE.has(def.type)) throw new Error(`two blocks are named "${def.type}"`)
+  // The schema first: a block the player can draw but no project can name is
+  // worse than a loud failure, and this is the half that is easy to leave out.
+  if (def.schema) registerBlockSchema(def.schema)
   BY_TYPE.set(def.type, def)
 }
 

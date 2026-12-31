@@ -3,12 +3,17 @@
 // the server needs `needs()` to work out how long a scene runs, the browser needs
 // `mount()` to draw it.
 //
-// defineBlock only types the nineteen the schema already knows, so a block of
-// your own is registered as below until the schema is composed from the registry
-// (#152) and its type can join the union:
+// A block of your own carries its own `schema`, which is what lets a project name
+// it. defineBlock types only the nineteen the schema already lists, so register
+// yours directly:
 //
 //   registerBlock({
 //     type: 'myorg/gauge',
+//     schema: z.strictObject({
+//       type: z.literal('myorg/gauge'),
+//       at: z.number().optional(),
+//       turns: z.number().positive(),
+//     }),
 //     needs: (b: { at?: number }) => (b.at ?? 0) + 0.4,
 //     mount: (root: HTMLElement) => {
 //       const dial = document.createElement('div')

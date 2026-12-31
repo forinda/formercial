@@ -408,7 +408,13 @@ export const Stage3dWorldSchema = z.strictObject({
   shadowReach: positive.default(24),
 })
 
-const BlockSchema = z.discriminatedUnion('type', [
+/**
+ * The block types this build knows. The nineteen below are built in; a plugin
+ * adds its own with registerBlockSchema, and the union is composed from the list
+ * rather than written out. Same shape as the actor registry above, and for the
+ * same reason: nothing here should have to enumerate them.
+ */
+const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({ type: z.literal('eyebrow'), at, text: z.string() }),
   z.object({ type: z.literal('headline'), at, text: z.string(), accent: z.string().optional() }),
   z.object({ type: z.literal('text'), at, text: z.string() }),
@@ -681,6 +687,29 @@ const BlockSchema = z.discriminatedUnion('type', [
     timeline: Stage3dTimelineSchema.default([]),
   }),
 ])
+
+const BLOCK_VARIANTS: z.ZodObject[] = [...BUILT_IN_BLOCKS.options]
+
+/**
+ * Registration has to finish before the first project is read: zod memoises what
+ * `z.lazy` returns, so a type added afterwards would be ignored in silence.
+ * Sealing on first use makes that an error instead of a mystery.
+ */
+let blocksSealed = false
+export function registerBlockSchema(variant: z.ZodObject) {
+  if (blocksSealed) throw new Error('block types are settled once a project has been read')
+  BLOCK_VARIANTS.push(variant)
+}
+
+/**
+ * Typed as the built-in union: a registered type is structurally unknown here, so
+ * anything reading a block by `type` treats it as one of the nineteen. The player
+ * looks the definition up by name rather than switching, so that holds.
+ */
+const BlockSchema = z.lazy(() => {
+  blocksSealed = true
+  return z.discriminatedUnion('type', BLOCK_VARIANTS as never)
+}) as z.ZodType<z.output<typeof BUILT_IN_BLOCKS>, z.input<typeof BUILT_IN_BLOCKS>>
 
 export const TRANSITIONS = [
   'fade',
