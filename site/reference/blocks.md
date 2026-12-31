@@ -262,6 +262,7 @@ A line:
 | `width`       | Line width. `0` hides the line, which is useful for a fill or moving dots alone. Default `6`.                                                                                                                              |
 | `seconds`     | How long it takes to draw. Default `0.8`.                                                                                                                                                                                  |
 | `at`          | Seconds into the scene to start. Default: when the one before it ends.                                                                                                                                                     |
+| `out`         | Optional: seconds into the scene that it fades away again, so a drawing can explain a thing in parts without keeping every part on screen.                                                                                 |
 | `fill`        | Optional: a tone that fades in inside the shape as it's drawn                                                                                                                                                              |
 | `fillOpacity` | How solid that fill ends up, `0` to `1`. Default `1`.                                                                                                                                                                      |
 | `group`       | Optional: a name. Lines and labels with the same name stay together when the drawing is laid out for 9:16. |
@@ -273,7 +274,7 @@ A label:
 | ----------------------- | ----------------------------------------------------------------------------- |
 | `text`, `x`, `y`        | The words, and where their left end sits. Labels don't wrap: split long ones. |
 | `size`                  | Default `56`                                                                  |
-| `tone`, `seconds`, `at` | As for a line                                                                 |
+| `tone`, `seconds`, `at`, `out` | As for a line                                                          |
 | `group`                 | As for a line |
 | `mono`                  | `true` draws it in the theme's mono font with ligatures off, for code and commands learners must read exactly. Default `false`. |
 

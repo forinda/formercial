@@ -102,12 +102,18 @@ export function reveal(el: HTMLElement, since: number, curve: Ease = 'out') {
  * writes the wrapper, which `reveal` also writes, and wins because it runs
  * after it — by the time anything is leaving, the reveal is long since at rest
  * and clearing the transform anyway.
+ *
+ * `drop` is off for a full-bleed block. Its wrapper holds a canvas positioned
+ * against the frame, and any transform on the wrapper makes the wrapper that
+ * canvas's containing block instead — a wrapper with no height of its own, so
+ * the canvas collapses and the 3D picture disappears on the exit's first frame
+ * rather than fading with it.
  */
-export function exit(el: HTMLElement, since: number) {
+export function exit(el: HTMLElement, since: number, drop = true) {
   if (since <= 0) return
   const gone = EASES.in(clamp(since / REVEAL))
   el.style.opacity = String(dp(1 - gone))
-  el.style.transform = `translateY(calc(${dp(gone)} * 1.2 * var(--u)))`
+  if (drop) el.style.transform = `translateY(calc(${dp(gone)} * 1.2 * var(--u)))`
 }
 
 /**
@@ -372,6 +378,18 @@ const SCROLL_SECONDS = 0.38
 
 /** Scrolling eases from rest and settles, rather than starting at full tilt. */
 const scrolled = (x: number) => EASES.inout(clamp(x))
+
+/**
+ * How far through its scroll a step is, with the window never outrunning the
+ * step itself.
+ *
+ * A step shorter than SCROLL_SECONDS would otherwise end mid-glide, and the next
+ * step starts from where the last one was *aimed*, not where it got to: the view
+ * jumped at every step boundary of a quick sequence. Lengthening the window made
+ * that visible, so the window gives way to the step.
+ */
+const scrollAt = (time: number, start: number, end: number) =>
+  scrolled(end > start ? (time - start) / Math.min(SCROLL_SECONDS, end - start) : 1)
 const LANG_NAMES = {
   ts: 'TypeScript',
   js: 'JavaScript',
@@ -474,7 +492,7 @@ export function runView(b: RunBlock, time: number) {
     }
     if (step.line !== undefined) {
       const from = target(line || step.line)
-      scroll = from + (target(step.line) - from) * scrolled((time - start) / SCROLL_SECONDS)
+      scroll = from + (target(step.line) - from) * scrollAt(time, start, end)
       line = step.line
     }
     if (step.ring && line) ring = { line, text: step.ring, p }
@@ -567,7 +585,7 @@ export function reviseView(b: ReviseBlock, time: number) {
     return Math.max(0, Math.min(lines[i].length - b.rows, line - 1 - Math.floor(b.rows / 2)))
   }
   const from = k ? focus(k - 1) : focus(0)
-  const scroll = from + (focus(k) - from) * scrolled((time - start) / SCROLL_SECONDS)
+  const scroll = from + (focus(k) - from) * scrollAt(time, start, end)
   const ring = b.steps[k].ring
   return {
     step: k,
@@ -1598,18 +1616,33 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
           const { start, end } = times[i]
           const p = end > start ? clamp((local - start) / (end - start)) : local >= start ? 1 : 0
           const drawing = p > 0 && p < 1
+          // An item's own exit, mirroring a block's: what was drawn fades away
+          // instead of standing until the scene ends. A drawing that explains a
+          // thing in parts needs the earlier part gone before the next one.
+          const here = item.out == null ? 1 : 1 - EASES.in(clamp((local - item.out) / REVEAL))
           if (stroke) {
             const { path, fill, dots: moving, flow } = stroke
             const stroked = item as Extract<DoodleItem, { d: string }>
-            path.setAttribute('visibility', p > 0 && stroked.width > 0 ? 'visible' : 'hidden')
+            path.setAttribute(
+              'visibility',
+              p > 0 && stroked.width > 0 && here > 0 ? 'visible' : 'hidden',
+            )
+            path.setAttribute('opacity', String(dp(here)))
             path.setAttribute('stroke-dashoffset', String(Math.round((1 - p) * 10000) / 10000))
-            fill?.setAttribute('opacity', String(Math.round(p * stroked.fillOpacity * 1000) / 1000))
+            fill?.setAttribute(
+              'opacity',
+              String(Math.round(p * here * stroked.fillOpacity * 1000) / 1000),
+            )
             const length = path.getTotalLength?.() ?? 0
             if (drawing && stroked.width > 0 && length) tip = path.getPointAtLength(length * p)
             if (flow) {
               const since = local - (flow.at ?? end)
               moving.forEach((dot, n) => {
-                dot.setAttribute('visibility', since >= 0 && length ? 'visible' : 'hidden')
+                dot.setAttribute(
+                  'visibility',
+                  since >= 0 && length && here > 0 ? 'visible' : 'hidden',
+                )
+                dot.setAttribute('opacity', String(dp(here)))
                 if (since < 0 || !length) return
                 const along = (((n / flow.count) * length + since * flow.speed) % length) + length
                 const at = path.getPointAtLength(along % length)
@@ -1621,6 +1654,7 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
             const words = (item as Extract<DoodleItem, { text: string }>).text
             const shown = words.slice(0, Math.ceil(words.length * p))
             if (label.textContent !== shown) label.textContent = shown
+            label.setAttribute('opacity', String(dp(here)))
             if (drawing && 'x' in item) {
               const width = (label as SVGTextElement).getComputedTextLength?.() ?? 0
               tip = { x: item.x + width, y: item.y }

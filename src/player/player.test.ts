@@ -286,6 +286,26 @@ describe('doodle block', () => {
     expect(root.querySelector('text')!.textContent).toBe('abcd')
   })
 
+  test('an item with an exit fades away, and is not left standing', () => {
+    // The strict schemas accept `out` on an item; before this nothing read it,
+    // so a drawing that explains a thing in parts kept every part on screen.
+    const { host, player } = mount(
+      doodle([
+        { d: 'M0 0 H10', seconds: 1, out: 2 },
+        { text: 'gone', x: 0, y: 0, seconds: 1, out: 2 },
+      ]),
+    )
+    const root = parts(host)
+    player.frame(1.5)
+    expect(root.querySelector('path[pathLength]')!.getAttribute('opacity')).toBe('1')
+    expect(root.querySelector('text')!.getAttribute('opacity')).toBe('1')
+    player.frame(2.5)
+    expect(Number(root.querySelector('path[pathLength]')!.getAttribute('opacity'))).toBe(0)
+    expect(Number(root.querySelector('text')!.getAttribute('opacity'))).toBe(0)
+    // Hidden as well as transparent, so nothing of it is hit-tested or drawn.
+    expect(root.querySelector('path[pathLength]')!.getAttribute('visibility')).toBe('hidden')
+  })
+
   test('only a mono label gets the mono font', () => {
     const { host } = mount(
       doodle([
@@ -964,6 +984,32 @@ describe('the hold at each end is a held frame', () => {
   })
 })
 
+describe('a block whose exit is written before its entry', () => {
+  test('it is no exit at all, rather than the block showing early', () => {
+    // `exit` writes the wrapper after `reveal`, so an `out` before `at` undid the
+    // entry: the block appeared, at the opacity its exit had reached, before it
+    // was ever meant to be seen.
+    const { host, player } = mount(
+      project([
+        {
+          id: 'e',
+          kind: 'blocks',
+          minSeconds: 6,
+          caption: '',
+          blocks: [{ type: 'text', text: 'Late', at: 3, out: 1 }],
+        },
+      ]),
+    )
+    player.frame(1.1)
+    const root = host.querySelector<HTMLElement>('[data-scene="e"]')!.shadowRoot!
+    const wrap = root.querySelector<HTMLElement>('.block')!
+    expect(Number(wrap.style.opacity)).toBe(0)
+    // And it still arrives when it said it would.
+    player.frame(3.4)
+    expect(Number(wrap.style.opacity)).toBeGreaterThan(0.5)
+  })
+})
+
 describe('a block that fills the frame', () => {
   const sceneWith = (...blocks: unknown[]) => [
     { id: 'b', kind: 'blocks', caption: '', spoken: '', blocks },
@@ -990,6 +1036,35 @@ describe('a block that fills the frame', () => {
     expect(root.querySelector<HTMLElement>('.scene')!.contains(canvas)).toBe(true)
     // The ordinary block still goes in the stack, which is what lays it out.
     expect(stack.textContent).toContain('Over the top of it')
+  })
+
+  test('its exit fades it without transforming its wrapper', () => {
+    // A transform on the wrapper makes the wrapper the canvas's containing
+    // block, and the wrapper has no height of its own: the 3D picture would
+    // collapse to nothing on the exit's first frame instead of fading with it.
+    const { host, player } = mount(
+      project(sceneWith({ type: 'stage3d', actors: [], timeline: [], out: 1 })),
+    )
+    player.frame(1.2)
+    const root = host.querySelector<HTMLElement>('[data-scene="b"]')!.shadowRoot!
+    const wrap = root.querySelector<HTMLElement>('.scene > .block')!
+    expect(Number(wrap.style.opacity)).toBeLessThan(1)
+    expect(wrap.style.transform).toBe('')
+  })
+
+  test('a frame before the exit is drawn without it, whatever was drawn last', () => {
+    // Nothing rewrites these wrappers each frame — reveal is skipped for a block
+    // that fills the frame — so without a reset the exit's opacity stayed on.
+    // The renderer draws the last frame first to fit the scene, so an earlier
+    // frame after a later one is the ordinary path.
+    const { host, player } = mount(
+      project(sceneWith({ type: 'stage3d', actors: [], timeline: [], out: 1 })),
+    )
+    player.frame(3)
+    player.frame(0.5)
+    const root = host.querySelector<HTMLElement>('[data-scene="b"]')!.shadowRoot!
+    const wrap = root.querySelector<HTMLElement>('.scene > .block')!
+    expect(wrap.style.opacity === '' || Number(wrap.style.opacity) === 1).toBe(true)
   })
 
   test('an ordinary block is still in the stack', () => {

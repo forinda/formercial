@@ -188,12 +188,25 @@ export function createPlayer(
           // others; a block that reveals its own contents must not have them
           // revealed twice, once here and once by itself.
           const still = 'bleed' in def || 'revealsOwn' in def
+          // An exit before the entry is not an exit: it would uncover the block
+          // early, since `exit` writes the wrapper after `reveal` has correctly
+          // hidden it. Treated as no exit at all rather than drawn backwards.
+          const out = block.out != null && block.out > (block.at ?? 0) ? block.out : undefined
           return (local: number) => {
+            // Every frame is a pure function of its time, and these wrappers are
+            // not rewritten by `reveal` each frame: without this, drawing a
+            // frame after one past the exit keeps the exit's opacity. The
+            // renderer draws the last frame first to fit the scene, so this is
+            // the ordinary path and not an edge case.
+            if (still && out != null) {
+              wrap.style.opacity = ''
+              wrap.style.transform = ''
+            }
             if (!still) reveal(wrap, local - (block.at ?? 0))
             paint(local)
             // Last, so it has the final say on the wrapper: a block that is
             // leaving is leaving, whatever its own draw just asked for.
-            if (block.out != null) exit(wrap, local - block.out)
+            if (out != null) exit(wrap, local - out, !('bleed' in def))
           }
         } catch (err) {
           // Mounted anyway, so a block that threw on the way in still has its

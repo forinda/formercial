@@ -134,7 +134,9 @@ export const TRANSITION_SPECS: TransitionSpec[] = [
       const TURN = 78
       // And it reads as a lit surface rather than a dissolve: a face turning
       // away from the light darkens, deepest where it is nearest edge-on.
-      const lit = `brightness(${n(1 - 0.45 * Math.sin(Math.PI * p))})`
+      // Three places, not n()'s one: a tenth is a fifth of the whole ramp, which
+      // reads as four steps and a long flat middle rather than a turning surface.
+      const lit = `brightness(${(1 - 0.45 * Math.sin(Math.PI * p)).toFixed(3)})`
       return p < 0.5
         ? {
             oldOnTop: true,
