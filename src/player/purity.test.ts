@@ -4,8 +4,6 @@ import { DEFAULT_THEME, parseProject, type Block } from '@/core/project/project'
 import { PRESETS } from '@/presets'
 import { blockDefs } from './blocks'
 import { checkPurity, describeImpurity } from './purity'
-// stage3d actors register their builders here.
-import './stage3d/stage'
 
 /**
  * Real blocks, taken from the presets people actually start from, so this tests
@@ -23,23 +21,30 @@ function samples(): Map<string, Block> {
   return found
 }
 
-/** The three the presets do not reach. */
+/** The ones the presets do not reach. */
 const EXTRA: Record<string, unknown> = {
   icon: { type: 'icon', size: 8, items: [{ path: 'media/a.svg', label: 'Go' }] },
   gif: { type: 'gif', path: 'media/a.gif', frames: 4, fps: 8 },
-  stage3d: {
-    type: 'stage3d',
-    actors: [{ kind: 'box', id: 'b', size: [1, 1, 1] }],
-    timeline: [],
-  },
 }
+
+/**
+ * stage3d needs a WebGL context to mount at all, and there is none here — CI has
+ * no GPU, and happy-dom has no canvas to give three.js either.
+ *
+ * Checking it would have proved little even where it mounts: this harness
+ * compares the DOM, and everything stage3d draws is inside a canvas the DOM
+ * cannot see into. #157 asks for a pixel comparison as well, and that is what
+ * would actually cover this block — until then, saying so is better than a test
+ * that passes because it is looking at an empty element.
+ */
+const NO_DOM = new Set(['stage3d'])
 
 describe('a frame is a function of t and nothing else', () => {
   const found = samples()
 
   test('every block type is covered', () => {
     const types = blockDefs().map((d) => d.type)
-    const missing = types.filter((t) => !found.has(t) && !(t in EXTRA))
+    const missing = types.filter((t) => !found.has(t) && !(t in EXTRA) && !NO_DOM.has(t))
     expect(missing).toEqual([])
   })
 
@@ -50,7 +55,7 @@ describe('a frame is a function of t and nothing else', () => {
    */
   const KNOWN = new Set(['run']) // #209: the ring is positioned from live layout
 
-  for (const def of blockDefs()) {
+  for (const def of blockDefs().filter((d) => !NO_DOM.has(d.type))) {
     const known = KNOWN.has(def.type)
     test(`${def.type} draws the same moment the same way${known ? ' (known to not)' : ''}`, () => {
       const block = (found.get(def.type) ?? EXTRA[def.type]) as Block
