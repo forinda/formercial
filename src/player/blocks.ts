@@ -45,6 +45,21 @@ export interface BlockDef<B extends Block> {
   css?: string
   /** Fills the whole scene behind the other blocks, instead of taking a place in the stack. */
   bleed?: true
+  /**
+   * This block reveals its own contents, so the player must not reveal the
+   * wrapper around them as well.
+   *
+   * Both do the same two things, and they compound: CSS opacity multiplies
+   * down the tree and transforms add, so a child revealed with the same
+   * `since` as its wrapper faded as eased² and lifted 2.4u while a plain
+   * headline beside it lifted 1.2u. On a staggered block that is the first
+   * item every time, which is why the stagger looked like it disagreed with
+   * itself.
+   *
+   * Named for what it means rather than for staggering: `gif` reveals one
+   * child and no stagger, and had exactly the same double reveal.
+   */
+  revealsOwn?: true
 }
 
 /**
@@ -1312,6 +1327,7 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
   }),
   tree: defineBlock({
     type: 'tree',
+    revealsOwn: true,
     needs: (b) => (b.at ?? 0) + b.lines.length * 0.5 + REVEAL,
     mount(root, b) {
       const box = el('div', 'tree')
@@ -1342,6 +1358,7 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
   }),
   cards: defineBlock({
     type: 'cards',
+    revealsOwn: true,
     formats: {
       '9:16': `
 .cards { grid-template-columns: 1fr }
@@ -1365,6 +1382,7 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
   }),
   chips: defineBlock({
     type: 'chips',
+    revealsOwn: true,
     needs: (b) => (b.at ?? 0) + b.items.length * 0.3 + REVEAL,
     mount(root, b) {
       const box = el('div', 'chips', b.label ? `<b>${esc(b.label)}</b>` : '')
@@ -1379,6 +1397,7 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
   }),
   icon: defineBlock({
     type: 'icon',
+    revealsOwn: true,
     needs: (b) => (b.at ?? 0) + b.items.length * 0.3 + REVEAL,
     mount(root, b, ctx) {
       const box = el('div', 'icons')
@@ -1400,6 +1419,7 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
   }),
   gif: defineBlock({
     type: 'gif',
+    revealsOwn: true,
     needs: (b) => (b.at ?? 0) + REVEAL,
     mount(root, b, ctx) {
       const fig = el('div', 'icon gif')
@@ -1557,6 +1577,7 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
   }),
   end: defineBlock({
     type: 'end',
+    revealsOwn: true,
     formats: {
       '9:16': `
 .end .text { font-size: calc(3 * var(--u)) }

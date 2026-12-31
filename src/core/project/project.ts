@@ -808,6 +808,17 @@ const SceneSchema = z.discriminatedUnion('kind', [
 
 // Theme values are written into CSS, so they're kept to plain forms: a hex
 // color, a family name of letters, digits and spaces.
+/**
+ * Every weight a theme's CSS can ask for.
+ *
+ * One list, because two readers have to agree: the fonts are fetched against
+ * it, and the render page awaits exactly these before it draws. A weight used
+ * but missing here would be free to arrive after the first frame. It lives
+ * here rather than beside the fetching, which imports node:dns and node:net
+ * and so cannot be pulled into the page.
+ */
+export const THEME_WEIGHTS = [400, 500, 600, 700, 800]
+
 export const FONT_FAMILY = /^[A-Za-z0-9 ]{1,60}$/
 const color = z.string().regex(/^#[0-9a-fA-F]{3,8}$/, { error: 'a hex color like #f2c14e' })
 const family = z.string().regex(FONT_FAMILY, { error: 'letters, digits and spaces only' })

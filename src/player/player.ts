@@ -179,8 +179,10 @@ export function createPlayer(
           const paint = (
             def.mount as (r: HTMLElement, b: typeof block, c: BlockCtx) => (l: number) => void
           )(wrap, block, ctx)
-          // A full-bleed block fills the scene, so it doesn't lift in like the others.
-          const still = 'bleed' in def
+          // A full-bleed block fills the scene, so it doesn't lift in like the
+          // others; a block that reveals its own contents must not have them
+          // revealed twice, once here and once by itself.
+          const still = 'bleed' in def || 'revealsOwn' in def
           return (local: number) => {
             if (!still) reveal(wrap, local - (block.at ?? 0))
             paint(local)

@@ -2,7 +2,7 @@
 import { lookup } from 'node:dns/promises'
 import { BlockList, isIP } from 'node:net'
 import { fontSlug, recordFonts, stalled, UA, type FontKind } from './fonts'
-import { FONT_FAMILY as FAMILY } from '@/core/project/project'
+import { FONT_FAMILY as FAMILY, THEME_WEIGHTS } from '@/core/project/project'
 import type { Workspace } from '@/core/storage/workspace'
 
 // A link to a stylesheet or a font file, from any host. It's downloaded once, like
@@ -84,8 +84,6 @@ const coversLatin = (range: string | undefined) =>
     const end = parseInt(to ?? from.replace(/\?/g, 'f'), 16)
     return start <= 0x41 && 0x41 <= end
   })
-
-const THEME_WEIGHTS = [400, 500, 600, 700, 800]
 
 function weightsOf(value = '400'): number[] {
   const [from, to] = value

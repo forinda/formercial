@@ -45,6 +45,10 @@ export async function launchChrome(
       '--remote-debugging-port=0',
       '--hide-scrollbars',
       '--mute-audio',
+      // Without this the same project renders with different glyph metrics on
+      // CI and on a laptop, because hinting follows the machine's font setup.
+      // A render has to come out the same wherever it runs.
+      '--font-render-hinting=none',
       ...(extra.args ?? []),
       'about:blank',
     ],

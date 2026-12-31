@@ -599,3 +599,41 @@ describe('stack block', () => {
     expect(stackView(block, 0.5).frames.map((f) => f.name)).toEqual(['main'])
   })
 })
+
+describe('a block that reveals its own contents is not revealed twice', () => {
+  const withCards = project([
+    {
+      id: 'c',
+      kind: 'blocks',
+      minSeconds: 5,
+      caption: '',
+      blocks: [
+        { type: 'headline', text: 'Beside it' },
+        { type: 'cards', items: [{ title: 'One' }, { title: 'Two' }] },
+      ],
+    },
+  ])
+
+  test('the wrapper is left alone, so the first item fades once and lifts once', () => {
+    // Opacity multiplies down the tree and transforms add. Revealed by the
+    // player and by itself with the same `since`, the first card faded as
+    // eased² and lifted 2.4u while the headline beside it lifted 1.2u.
+    const { host, player } = mount(withCards)
+    player.frame(0.15)
+    const root = host.querySelector<HTMLElement>('[data-scene="c"]')!.shadowRoot!
+    const wrappers = [...root.querySelectorAll<HTMLElement>('.block')]
+    const cards = wrappers.find((w) => w.querySelector('.card'))!
+    const headline = wrappers.find((w) => !w.querySelector('.card'))!
+
+    // Mid-reveal the plain block is part-way through; the cards wrapper is untouched.
+    expect(Number(headline.style.opacity)).toBeGreaterThan(0)
+    expect(Number(headline.style.opacity)).toBeLessThan(1)
+    expect(cards.style.opacity, 'the cards wrapper must not be revealed').toBe('')
+    expect(cards.style.transform, 'nor lifted').toBe('')
+
+    // The cards still reveal themselves: the block is animated, not static.
+    const first = cards.querySelector<HTMLElement>('.card')!
+    expect(Number(first.style.opacity)).toBeGreaterThan(0)
+    expect(Number(first.style.opacity)).toBeLessThan(1)
+  })
+})
