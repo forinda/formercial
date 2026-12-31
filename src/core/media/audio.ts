@@ -38,6 +38,29 @@ const FORMAT = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo'
 const NORMALISE = 'loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000'
 const CEILING = 'alimiter=limit=0.95:level=disabled'
 
+/**
+ * The bed is looped to outlast the picture and then cut by `-t`, so without this
+ * it starts abruptly on frame 0 and is chopped off mid-note at the end.
+ *
+ * Placed after the normaliser, not before it: single-pass `loudnorm` adapts as
+ * it goes, so a fade underneath it gets partly lifted back out. Last before the
+ * ceiling, the shape is final.
+ *
+ * Applying it to the whole mix rather than to the bed alone costs nothing — a
+ * project holds silent padding at each end, which is what these seconds are —
+ * and it keeps the fade from being undone by the master chain.
+ *
+ * A short render has no room for the full 1 s and 1.5 s. Held to a sixth of the
+ * running time each: a third would leave a 3 s render fading for two of its
+ * three seconds, which measurably drags its delivered loudness down.
+ */
+function fades(total: number): string {
+  const inSec = Math.min(1, total / 6)
+  const outSec = Math.min(1.5, total / 6)
+  const start = Math.max(inSec, total - outSec)
+  return `afade=t=in:st=0:d=${inSec.toFixed(3)},afade=t=out:st=${start.toFixed(3)}:d=${outSec.toFixed(3)}`
+}
+
 export function audioGraph(
   timeline: Timeline,
   music?: { input: number; volume: number; duck: number },
@@ -64,12 +87,16 @@ export function audioGraph(
     // Nothing to balance the bed against: `volume` is the level the author
     // asked for, so it goes after the normaliser rather than under it.
     return {
-      filter: `[${music.input}:a]${FORMAT},${NORMALISE},volume=${music.volume},${CEILING}[aout]`,
+      filter:
+        `[${music.input}:a]${FORMAT},atrim=0:${timeline.total},${NORMALISE},` +
+        `volume=${music.volume},${fades(timeline.total)},${CEILING}[aout]`,
       inputs,
     }
   }
   // With voice, `volume` is a balance against it, so it belongs before the mix.
-  const bed = `[${music.input}:a]volume=${music.volume},${FORMAT}`
+  // atrim bounds the looped bed inside the graph, rather than leaving it to the
+  // output `-t` alone, so the fade-out has a known end to sit against.
+  const bed = `[${music.input}:a]volume=${music.volume},${FORMAT},atrim=0:${timeline.total}`
   // While the voice is louder than the threshold, the music is pressed down by
   // about `duck` (ratio ≈ 1/duck); it comes back over `release` ms.
   const ratio = Math.min(20, Math.max(1, 1 / Math.max(music.duck, 0.05))).toFixed(2)
@@ -83,7 +110,8 @@ export function audioGraph(
       `[vkey]apad[vkeyed]`,
       `${bed}[bed]`,
       `[bed][vkeyed]sidechaincompress=threshold=0.03:ratio=${ratio}:attack=20:release=300[ducked]`,
-      `[vmix][ducked]amix=inputs=2:normalize=0:duration=longest,${NORMALISE},${CEILING}[aout]`,
+      `[vmix][ducked]amix=inputs=2:normalize=0:duration=longest,` +
+        `${NORMALISE},${fades(timeline.total)},${CEILING}[aout]`,
     ].join(';'),
     inputs,
   }

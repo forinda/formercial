@@ -63,6 +63,44 @@ describe('audioGraph', () => {
     }
   })
 
+  test('the bed fades in and out instead of starting and stopping dead', () => {
+    // The bed is looped past the end of the picture and cut by `-t`, so without
+    // a fade it begins abruptly and is chopped off mid-note.
+    for (const filter of [
+      audioGraph(VOICED, { input: 2, volume: 0.3, duck: 0.35 }).filter,
+      audioGraph(timeline({ start: 0, length: 3 }), { input: 1, volume: 0.3, duck: 0.35 }).filter,
+    ]) {
+      // A 3 s render is held to a sixth each: 0.5 s in, 0.5 s out from 2.5 s.
+      expect(filter).toContain('afade=t=in:st=0:d=0.500')
+      expect(filter).toContain('afade=t=out:st=2.500:d=0.500')
+      // After the normaliser, which would otherwise lift the fade back out.
+      expect(filter.indexOf('loudnorm')).toBeLessThan(filter.indexOf('afade'))
+      expect(filter.indexOf('afade')).toBeLessThan(filter.indexOf('alimiter'))
+    }
+  })
+
+  test('a render too short for a full fade gets a shorter one, not an overlapping pair', () => {
+    const { filter } = audioGraph(timeline({ start: 0, length: 1.2 }), {
+      input: 1,
+      volume: 0.3,
+      duck: 0.35,
+    })
+    // A sixth each, so the two never cross.
+    expect(filter).toContain('afade=t=in:st=0:d=0.200')
+    expect(filter).toContain('afade=t=out:st=1.000:d=0.200')
+  })
+
+  test('the looped bed is bounded inside the graph, not just by the output -t', () => {
+    expect(audioGraph(VOICED, { input: 2, volume: 0.3, duck: 0.35 }).filter).toContain('atrim=0:3')
+    expect(
+      audioGraph(timeline({ start: 0, length: 3 }), { input: 1, volume: 0.3, duck: 0.35 }).filter,
+    ).toContain('atrim=0:3')
+  })
+
+  test('a voice-only soundtrack is not faded: it has no bed to shape', () => {
+    expect(audioGraph(VOICED).filter).not.toContain('afade')
+  })
+
   test('a music-only render keeps the level the author asked for', () => {
     // With no voice to balance against, volume is the programme level itself.
     // Under the normaliser it would simply be undone: 0.05 and 1 both land on
@@ -72,7 +110,7 @@ describe('audioGraph', () => {
       volume: 0.25,
       duck: 0.35,
     })
-    expect(filter).toMatch(/loudnorm=[^;]*,volume=0\.25,alimiter=/)
+    expect(filter).toMatch(/loudnorm=[^;]*,volume=0\.25,afade[^;]*,alimiter=/)
   })
 
   test('with voice, the bed volume stays a balance and goes in before the mix', () => {
@@ -304,6 +342,71 @@ describe('audioGraph, run through ffmpeg', () => {
     expect(Math.abs(full - -14)).toBeLessThan(1.5)
     // 0.25 is about 12 dB down; the normaliser must not have eaten it.
     expect(full - quarter).toBeGreaterThan(8)
+  }, 120_000)
+
+  test('the fade is real: the bed starts and ends quieter than its middle', (ctx) => {
+    if (!ready) return ctx.skip()
+    const dir = mkdtempSync(join(tmpdir(), 'formercial-audio-'))
+    const bed = join(dir, 'bed.wav')
+    const out = join(dir, 'out.wav')
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=440:duration=12:sample_rate=48000',
+      '-ac',
+      '2',
+      bed,
+    ])
+    const { filter } = audioGraph(timeline({ start: 0, length: 12 }), {
+      input: 1,
+      volume: 1,
+      duck: 0.35,
+    })
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=black:s=64x64:d=12',
+      '-i',
+      bed,
+      '-filter_complex',
+      filter,
+      '-map',
+      '[aout]',
+      '-t',
+      '12',
+      out,
+    ])
+
+    // Peak level over a window, in dBFS, through astats.
+    const peak = (start: number, length: number) => {
+      const summary = spawnSync(
+        'ffmpeg',
+        [
+          '-hide_banner',
+          '-nostats',
+          '-i',
+          out,
+          '-af',
+          `atrim=${start}:${start + length},astats=measure_overall=Peak_level:measure_perchannel=none`,
+          '-f',
+          'null',
+          '-',
+        ],
+        { encoding: 'utf8' },
+      ).stderr
+      return Number(/Peak level dB:\s*(-?[\d.]+|-?inf)/.exec(summary)?.[1])
+    }
+    const [head, middle, tail] = [peak(0, 0.25), peak(5, 1), peak(11.75, 0.25)]
+    expect(middle - head).toBeGreaterThan(10)
+    expect(middle - tail).toBeGreaterThan(10)
   }, 120_000)
 
   test('the soundtrack runs the full length of the picture, without music', (ctx) => {

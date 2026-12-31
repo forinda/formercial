@@ -755,7 +755,7 @@ export const ProjectSchema = z
     music: z
       .object({
         file: z.string(),
-        volume: z.number().min(0).max(1).default(0.25),
+        volume: z.number().min(0).max(2).default(0.25),
         duck: z.number().min(0).max(1).default(0.35),
       })
       .optional(),
