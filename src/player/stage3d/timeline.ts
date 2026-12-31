@@ -263,6 +263,28 @@ export function stageAt(b: Pick<Stage3d, 'actors' | 'timeline' | 'camera'>, t: n
   return { actors, camera }
 }
 
+/**
+ * What the depth-of-field pass is set to at a moment.
+ *
+ * Focus is the camera's own distance to what it is looking at, so the subject
+ * stays sharp through a move with no second set of numbers to keep in step —
+ * and, like everything else here, it is worked out from the time alone.
+ *
+ * The two coefficients are BokehPass's units, which are nothing like world
+ * units: its own defaults (aperture 0.025, maxblur 1) smear the entire frame.
+ * At `depth: 1` these give a visible but still readable fall-off.
+ */
+export function bokehAt(
+  post: { depth: number },
+  camera: Pick<CameraState, 'position' | 'target'>,
+): { focus: number; aperture: number; maxblur: number } {
+  return {
+    focus: Math.max(0.1, distance(camera.position, camera.target)),
+    aperture: post.depth * 0.0004,
+    maxblur: post.depth * 0.01,
+  }
+}
+
 /** How fast a walk plays so the feet keep pace with the ground. */
 function walkSpeed(mine: Action[], a: Action, actor: Stage3d['actors'][number]): number {
   let from: Vec3 = [...actor.position]

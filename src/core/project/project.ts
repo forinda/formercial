@@ -550,6 +550,35 @@ export const Stage3dWorldSchema = z.strictObject({
     .optional(),
   /** How far from the target shadows reach, in world units. */
   shadowReach: positive.default(24),
+  /**
+   * Post-processing, off unless this is written.
+   *
+   * Off by default because it costs a pass over the frame each, and because
+   * bloom on an unlit scene is still an unlit scene: the lighting work this
+   * epic did first is what makes any of these worth having.
+   *
+   * It also changes how the picture is antialiased. With no chain the scene is
+   * drawn into the browser's own multisampled buffer; with one it goes through
+   * render targets instead, which have no MSAA, so the chain ends in SMAA and
+   * the renderer is already supersampled twice over.
+   */
+  post: z
+    .strictObject({
+      /** How much bright things spill into what is around them. 0 is off. */
+      bloom: z.number().min(0).max(3).default(0),
+      /** How bright a thing has to be before it spills at all. */
+      bloomFrom: z.number().min(0).max(1).default(0.85),
+      /** Film grain, which also keeps a flat gradient from banding. 0 is off. */
+      grain: z.number().min(0).max(1).default(0),
+      /**
+       * How soft everything away from what the camera looks at goes. 0 is off.
+       *
+       * Focus follows the camera's own target, so it stays on the subject
+       * through a move without a second set of numbers to keep in step.
+       */
+      depth: z.number().min(0).max(1).default(0),
+    })
+    .optional(),
 })
 
 /**
