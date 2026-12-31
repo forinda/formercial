@@ -48,7 +48,7 @@
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.1",
     "@forinda/kickjs": "^10.15.0",
-    "@forinda/kickjs-db": "^8.12.4",
+    "@forinda/kickjs-db": "^9.0.4",
     "@forinda/kickjs-inertia": "^0.4.2",
     "@forinda/kickjs-mcp": "^9.1.4",
     "@forinda/kickjs-schema": "^0.2.5",
