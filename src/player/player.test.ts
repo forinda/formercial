@@ -733,3 +733,51 @@ describe('a tree draws itself in', () => {
     expect(rows().map((r) => r.style.clipPath)).toEqual(['', ''])
   })
 })
+
+describe('a block can leave, not just arrive', () => {
+  const leaving = (out?: number) =>
+    project([
+      {
+        id: 'o',
+        kind: 'blocks',
+        minSeconds: 8,
+        caption: '',
+        blocks: [{ type: 'text', text: 'Gone by the end.', ...(out != null ? { out } : {}) }],
+      },
+    ])
+  const wrap = (host: HTMLElement) =>
+    host
+      .querySelector<HTMLElement>('[data-scene="o"]')!
+      .shadowRoot!.querySelector<HTMLElement>('.block')!
+
+  test('it fades and drops from its own out time', () => {
+    const { host, player } = mount(leaving(3))
+    player.frame(2.9)
+    expect(wrap(host).style.opacity, 'nothing before out').toBe('1')
+
+    player.frame(3.2)
+    const half = wrap(host)
+    expect(Number(half.style.opacity)).toBeGreaterThan(0)
+    expect(Number(half.style.opacity)).toBeLessThan(1)
+    // Dropping away, which is the mirror of the lift it arrived on.
+    expect(half.style.transform).toMatch(/translateY\(calc\(0\.[\d]+ \* 1\.2/)
+
+    player.frame(4)
+    expect(wrap(host).style.opacity, 'gone once the exit is done').toBe('0')
+  })
+
+  test('without out, nothing leaves', () => {
+    const { host, player } = mount(leaving())
+    player.frame(7.5)
+    expect(wrap(host).style.opacity).toBe('1')
+  })
+
+  test('out does not lengthen the scene', () => {
+    // The issue's constraint: sceneNeeds covers what a block needs to arrive.
+    // An exit is the author saying it should be gone by then, not that the
+    // scene owes it more time — otherwise every scene silently grows.
+    const [withOut] = leaving(30).scenes
+    const [without] = leaving().scenes
+    expect(sceneNeeds(withOut!)).toBe(sceneNeeds(without!))
+  })
+})
