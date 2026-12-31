@@ -1,5 +1,13 @@
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
+import { createHash } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -125,6 +133,57 @@ describe('chromium-ffmpeg', () => {
       head.indexOf('mdat') === -1 ? 4096 : head.indexOf('mdat'),
     )
   }, 60_000)
+
+  test('a segmented render draws the same picture as a serial one', async (ctx) => {
+    if (!ready) return ctx.skip()
+    // The whole premise of splitting the work is that the page is a pure
+    // function of t: fitOnce and fitScene measure the full content before they
+    // latch, so a segment starting at t=20 must draw what frame 600 of one
+    // pass draws. Asserted rather than assumed — if it is false the seam is a
+    // visible jump and nothing else here would catch it.
+    //
+    // Compared with SSIM, not by hashing: these are two separate encodes of
+    // the same pictures, so the bytes differ by rate-control noise however
+    // identical the frames going in were. A seam, or a block that latched to
+    // a different size in a later segment, moves SSIM far more than that.
+    const serialDir = mkdtempSync(join(tmpdir(), 'formercial-test-'))
+    process.env.FORMERCIAL_RENDER_SEGMENTS = '1'
+    const serial = await chromiumFfmpeg.render(job(serialDir, base), serialDir, () => {})
+
+    const splitDir = mkdtempSync(join(tmpdir(), 'formercial-test-'))
+    process.env.FORMERCIAL_RENDER_SEGMENTS = '2'
+    let split
+    try {
+      split = await chromiumFfmpeg.render(job(splitDir, base), splitDir, () => {})
+    } finally {
+      delete process.env.FORMERCIAL_RENDER_SEGMENTS
+    }
+
+    // ffmpeg reports SSIM on stderr, so spawnSync rather than execFileSync,
+    // whose return value is stdout and would be empty here.
+    const log = spawnSync(
+      'ffmpeg',
+      [
+        '-v',
+        'info',
+        '-i',
+        join(serialDir, serial.mp4),
+        '-i',
+        join(splitDir, split.mp4),
+        '-lavfi',
+        '[0:v][1:v]ssim',
+        '-f',
+        'null',
+        '-',
+      ],
+      { encoding: 'utf8' },
+    ).stderr
+    const all = Number(/SSIM .*All:([0-9.]+)/.exec(log)?.[1])
+    expect(all, `ssim ${all}, from: ${log.trim().split('\n').at(-1)}`).toBeGreaterThan(0.99)
+
+    // And the pieces are cleaned up, not left beside the delivered file.
+    expect(readdirSync(join(splitDir, 'renders')).filter((f) => /part/.test(f))).toEqual([])
+  }, 120_000)
 
   test('the picture is converted with the matrix it is tagged with', async (ctx) => {
     if (!ready) return ctx.skip()

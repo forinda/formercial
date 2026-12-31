@@ -2,7 +2,8 @@
 // ffmpeg encodes them and lays the voice and music under the picture.
 // chromium-nvenc does the drawing and encoding on an NVIDIA GPU.
 import { existsSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { availableParallelism } from 'node:os'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { audioGraph } from '@/core/media/audio'
 import { hasCommand, probeSeconds, run } from '@/core/media/media'
@@ -10,7 +11,7 @@ import { FORMATS } from '@/core/project/project'
 import { toSrt } from '@/core/media/srt'
 import { findChrome, launchChrome } from './cdp'
 import type { RenderDriver } from './driver'
-import { startEncoder } from './encoder'
+import { startEncoder, type Encoder } from './encoder'
 
 // Local time, as 20261103-124301: Swedish dates are ISO-shaped.
 const stamp = () => new Date().toLocaleString('sv-SE').replace(/[-:]/g, '').replace(' ', '-')
@@ -22,6 +23,129 @@ export type ChromiumDriverSetup = {
   chrome?: Parameters<typeof launchChrome>[0]
   /** What else the driver needs, beyond ffmpeg and Chromium. */
   needs?: () => Promise<string[]>
+}
+
+/**
+ * How many Chromiums draw a render at once.
+ *
+ * Page.captureScreenshot is 98.5 % of the frame loop — 72.9 ms of 74.3 ms at
+ * 1080x1920 — and it is a round trip, so the way to go faster is more of them
+ * at once rather than less work in each. Each one is a browser at full frame
+ * size plus an encode, so this stays well under the core count; a laptop that
+ * is also the machine someone is working on should not be given four.
+ *
+ * Segmenting is only sound because the page is a pure function of t: fitOnce
+ * and fitScene measure the full content before they latch, so the latch does
+ * not depend on which frame came first, and GIFs index by scene time. A
+ * segment starting at t=20 draws exactly what frame 600 of a single pass does,
+ * which the test beside this asserts frame by frame rather than assuming.
+ */
+export function segmentCount(frames: number, fps: number, cpus = availableParallelism()): number {
+  const asked = Number(process.env.FORMERCIAL_RENDER_SEGMENTS)
+  if (Number.isFinite(asked) && asked > 0) {
+    // Asked for outright: honoured as given, short of one segment per frame.
+    // The guard below is for the number nobody chose, not for this one.
+    return Math.max(1, Math.min(Math.floor(asked), frames))
+  }
+  // Under two seconds of frames each, the browser launches cost more than the
+  // parallelism returns.
+  const worth = Math.floor(frames / (fps * 2))
+  return Math.max(1, Math.min(Math.floor(cpus / 4), worth, MAX_SEGMENTS))
+}
+
+const MAX_SEGMENTS = 4
+
+/** Delivery audio, the same whichever path wrote the picture. */
+const AUDIO_OUT = [
+  '-c:a',
+  'aac',
+  '-b:a',
+  '192k',
+  // The graph already brings every source here; these keep the silent
+  // anullsrc path and any future input to the same format.
+  '-ar',
+  '48000',
+  '-ac',
+  '2',
+]
+
+/**
+ * Without this the moov atom lands at the end, so a browser or a platform
+ * preview has to fetch the whole file before it can start playing.
+ */
+const FASTSTART = ['-movflags', '+faststart']
+
+/**
+ * Draw frames [from, to) into an encoder, in one browser of its own.
+ *
+ * Shared by the single pass and by each segment of a parallel one, so the two
+ * cannot drift into drawing frames differently.
+ */
+async function drawRange(opts: {
+  chrome: ChromiumDriverSetup['chrome']
+  url: string
+  width: number
+  height: number
+  fps: number
+  from: number
+  to: number
+  encoder: Encoder
+  signal?: AbortSignal
+  onFrame: (f: number) => void
+}): Promise<void> {
+  const page = await launchChrome(opts.chrome)
+  try {
+    await page.send('Page.enable')
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: opts.width,
+      height: opts.height,
+      deviceScaleFactor: 1,
+      mobile: false,
+    })
+    await page.send('Page.navigate', { url: opts.url })
+    const evaluate = async <T>(expression: string): Promise<T> => {
+      const r = await page.send<{
+        result: { value: T }
+        exceptionDetails?: { text: string; exception?: { description?: string } }
+      }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+      if (r.exceptionDetails) {
+        throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+      }
+      return r.result.value
+    }
+    // The page may still be loading: wait for its contract to appear.
+    await evaluate(`new Promise((ok, fail) => { const s = Date.now(); (function poll() {
+      if (window.formercial) return window.formercial.ready.then(ok, fail)
+      if (Date.now() - s > 30000) return fail(new Error('render page never set window.formercial'))
+      setTimeout(poll, 50) })() })`)
+
+    for (let f = opts.from; f < opts.to; f++) {
+      opts.signal?.throwIfAborted()
+      // One round trip, not two: drawing the frame and asking what went wrong
+      // were separate evaluates, and at 30 fps for a minute that is 1800 round
+      // trips spent on the asking alone.
+      const errors = await evaluate<Record<string, string>>(
+        `(window.formercial.frame(${f / opts.fps}), window.formercial.errors())`,
+      )
+      const [id, message] = Object.entries(errors)[0] ?? []
+      if (id) throw new Error(`scene ${id}: ${message}`)
+      // PNG, not JPEG. Chromium's screenshot JPEG is 4:2:0 at every quality
+      // setting, including 100, so a picture that is mostly text and one-pixel
+      // hairlines went through two lossy generations before delivery. The
+      // lossless capture is about a third slower per frame and the delivered
+      // file comes out smaller, because x264 stops spending bits coding the
+      // JPEG's own ringing. Delivery stays yuv420p: hardware decoders refuse
+      // High 4:4:4, and a 4:4:4 master belongs in a driver of its own.
+      const { data } = await page.send<{ data: string }>('Page.captureScreenshot', {
+        format: 'png',
+        optimizeForSpeed: true,
+      })
+      await opts.encoder.write(Buffer.from(data, 'base64'))
+      opts.onFrame(f)
+    }
+  } finally {
+    page.close()
+  }
 }
 
 export const chromiumDriver = ({
@@ -84,117 +208,170 @@ export const chromiumDriver = ({
       '-',
       ...clips.flatMap((c) => ['-i', join(dir, c)]),
     ]
+    const musicInputs: string[] = []
     if (job.music) {
       const file = join(dir, job.music.path)
       // One input per crossfaded copy; the demuxer loop is the fallback only.
-      if (bed!.copies > 1) for (let i = 0; i < bed!.copies; i++) inputs.push('-i', file)
-      else if (bed!.loop) inputs.push('-stream_loop', '-1', '-i', file)
-      else inputs.push('-i', file)
+      if (bed!.copies > 1) for (let i = 0; i < bed!.copies; i++) musicInputs.push('-i', file)
+      else if (bed!.loop) musicInputs.push('-stream_loop', '-1', '-i', file)
+      else musicInputs.push('-i', file)
+    }
+    inputs.push(...musicInputs)
+
+    const segments = segmentCount(frames, job.fps)
+    let done = 0
+    const onFrame = () => {
+      done++
+      if (done % job.fps === 0) progress({ phase: 'frames', frame: done, frames })
     }
 
-    const page = await launchChrome(chrome)
-    const encoder = startEncoder('ffmpeg', [
-      '-y',
-      '-loglevel',
-      'error',
-      ...inputs,
-      // The picture's own chain joins the audio graph rather than going through
-      // -vf, which would be a second filter path over the same output. swscale
-      // defaults to BT.601 and every player assumes BT.709 at this size, so
-      // without out_color_matrix the colour is quietly wrong in every frame.
-      '-filter_complex',
-      `${graph.filter};[0:v]scale=out_color_matrix=bt709:out_range=tv[vout]`,
-      '-map',
-      '[vout]',
-      '-map',
-      '[aout]',
-      ...video,
-      '-c:a',
-      'aac',
-      '-b:a',
-      '192k',
-      // The graph already brings every source here; these keep the silent
-      // anullsrc path and any future input to the same format.
-      '-ar',
-      '48000',
-      '-ac',
-      '2',
-      '-t',
-      String(total),
-      // Without this the moov atom lands at the end, so a browser or a platform
-      // preview has to fetch the whole file before it can start playing.
-      '-movflags',
-      '+faststart',
-      out,
-    ])
-
-    // The frame loop checked the signal between frames, and nothing checked it
-    // after: the sound and the moov atom are written while end() is awaited,
-    // which on a long video is minutes during which a shutdown just waited.
-    const stopEncoder = () => encoder.kill()
-    signal?.addEventListener('abort', stopEncoder, { once: true })
-
-    try {
-      await page.send('Page.enable')
-      await page.send('Emulation.setDeviceMetricsOverride', {
-        width,
-        height,
-        deviceScaleFactor: 1,
-        mobile: false,
-      })
-      await page.send('Page.navigate', { url: job.renderUrl })
-      const evaluate = async <T>(expression: string): Promise<T> => {
-        const r = await page.send<{
-          result: { value: T }
-          exceptionDetails?: { text: string; exception?: { description?: string } }
-        }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
-        if (r.exceptionDetails) {
-          throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
-        }
-        return r.result.value
-      }
-      // The page may still be loading: wait for its contract to appear.
-      await evaluate(`new Promise((ok, fail) => { const s = Date.now(); (function poll() {
-        if (window.formercial) return window.formercial.ready.then(ok, fail)
-        if (Date.now() - s > 30000) return fail(new Error('render page never set window.formercial'))
-        setTimeout(poll, 50) })() })`)
-
-      for (let f = 0; f < frames; f++) {
-        signal?.throwIfAborted()
-        // One round trip, not two: drawing the frame and asking what went
-        // wrong were separate evaluates, and at 30 fps for a minute that is
-        // 1800 round trips spent on the asking alone.
-        const errors = await evaluate<Record<string, string>>(
-          `(window.formercial.frame(${f / job.fps}), window.formercial.errors())`,
-        )
-        {
-          const [id, message] = Object.entries(errors)[0] ?? []
-          if (id) throw new Error(`scene ${id}: ${message}`)
-        }
-        // PNG, not JPEG. Chromium's screenshot JPEG is 4:2:0 at every quality
-        // setting, including 100, so a picture that is mostly text and one-pixel
-        // hairlines went through two lossy generations before delivery. The
-        // lossless capture is about a third slower per frame and the delivered
-        // file comes out smaller, because x264 stops spending bits coding the
-        // JPEG's own ringing. Delivery stays yuv420p: hardware decoders refuse
-        // High 4:4:4, and a 4:4:4 master belongs in a driver of its own.
-        const { data } = await page.send<{ data: string }>('Page.captureScreenshot', {
-          format: 'png',
-          optimizeForSpeed: true,
+    if (segments === 1) {
+      const encoder = startEncoder('ffmpeg', [
+        '-y',
+        '-loglevel',
+        'error',
+        ...inputs,
+        // The picture's own chain joins the audio graph rather than going
+        // through -vf, which would be a second filter path over the same
+        // output. swscale defaults to BT.601 and every player assumes BT.709
+        // at this size, so without out_color_matrix the colour is quietly
+        // wrong in every frame.
+        '-filter_complex',
+        `${graph.filter};[0:v]scale=out_color_matrix=bt709:out_range=tv[vout]`,
+        '-map',
+        '[vout]',
+        '-map',
+        '[aout]',
+        ...video,
+        ...AUDIO_OUT,
+        '-t',
+        String(total),
+        ...FASTSTART,
+        out,
+      ])
+      // The frame loop checks the signal between frames, and nothing checked
+      // it after: the sound and the moov atom are written while end() is
+      // awaited, which on a long video is minutes of a shutdown just waiting.
+      const stopEncoder = () => encoder.kill()
+      signal?.addEventListener('abort', stopEncoder, { once: true })
+      try {
+        await drawRange({
+          chrome,
+          url: job.renderUrl,
+          width,
+          height,
+          fps: job.fps,
+          from: 0,
+          to: frames,
+          encoder,
+          signal,
+          onFrame,
         })
-        await encoder.write(Buffer.from(data, 'base64'))
-        if (f % job.fps === 0) progress({ phase: 'frames', frame: f, frames })
+        progress({ phase: 'audio', frame: frames, frames })
+        await encoder.end()
+      } catch (err) {
+        encoder.kill()
+        throw err
+      } finally {
+        signal?.removeEventListener('abort', stopEncoder)
       }
-      // Still inside the try: the sound and the moov atom are written by this
-      // same process, so a failure here must still kill it.
+    } else {
+      // Each segment is picture only and encoded identically, so the pieces
+      // share SPS/PPS and concat can copy them rather than encode again. -g
+      // and -sc_threshold pin the keyframes: without them a segment can open
+      // on a frame the next one does not expect.
+      const edges = Array.from({ length: segments + 1 }, (_, i) =>
+        Math.round((i * frames) / segments),
+      )
+      const parts = edges.slice(0, -1).map((_, i) => join(dir, `${name}.part${i}.mp4`))
+      const encoders = parts.map((part) =>
+        startEncoder('ffmpeg', [
+          '-y',
+          '-loglevel',
+          'error',
+          '-protocol_whitelist',
+          'file,pipe,fd',
+          '-f',
+          'image2pipe',
+          '-framerate',
+          String(job.fps),
+          '-i',
+          '-',
+          '-vf',
+          'scale=out_color_matrix=bt709:out_range=tv',
+          ...video,
+          '-g',
+          String(job.fps),
+          '-sc_threshold',
+          '0',
+          part,
+        ]),
+      )
+      const stopAll = () => encoders.forEach((e) => e.kill())
+      signal?.addEventListener('abort', stopAll, { once: true })
+      try {
+        await Promise.all(
+          encoders.map(async (encoder, i) => {
+            await drawRange({
+              chrome,
+              url: job.renderUrl,
+              width,
+              height,
+              fps: job.fps,
+              from: edges[i]!,
+              to: edges[i + 1]!,
+              encoder,
+              signal,
+              onFrame,
+            })
+            await encoder.end()
+          }),
+        )
+      } catch (err) {
+        stopAll()
+        throw err
+      } finally {
+        signal?.removeEventListener('abort', stopAll)
+      }
+
+      // One mux: the pieces are concatenated by copying, and the sound goes
+      // under them in the same invocation.
       progress({ phase: 'audio', frame: frames, frames })
-      await encoder.end()
-    } catch (err) {
-      encoder.kill()
-      throw err
-    } finally {
-      signal?.removeEventListener('abort', stopEncoder)
-      page.close()
+      const list = join(dir, `${name}.parts.txt`)
+      await writeFile(list, parts.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join('\n'))
+      await run(
+        'ffmpeg',
+        [
+          '-y',
+          '-loglevel',
+          'error',
+          '-protocol_whitelist',
+          'file,pipe,fd',
+          '-f',
+          'concat',
+          '-safe',
+          '0',
+          '-i',
+          list,
+          ...clips.flatMap((c) => ['-i', join(dir, c)]),
+          ...musicInputs,
+          '-filter_complex',
+          graph.filter,
+          '-map',
+          '0:v',
+          '-map',
+          '[aout]',
+          '-c:v',
+          'copy',
+          ...AUDIO_OUT,
+          '-t',
+          String(total),
+          ...FASTSTART,
+          out,
+        ],
+        signal,
+      )
+      await Promise.all([...parts, list].map((f) => rm(f, { force: true })))
     }
     signal?.throwIfAborted()
 
