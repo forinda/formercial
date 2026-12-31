@@ -83,6 +83,19 @@ describe('a block a project brings with it', () => {
     expect(customHash(project([]))).toBeNull()
   })
 
+  test('what a plugin is given is trusted too, not only its script', () => {
+    // A script is the code; its props are what the code acts on. A plugin whose
+    // author wrote fetch(b.props.url) is doing what it was trusted to do, so a
+    // pulled change to that url must ask again rather than redirect a plugin the
+    // user already trusted.
+    const fetches = spec({
+      script: 'export function mount(r, b) { fetch(b.props.url); return () => {} }',
+    })
+    const to = (url: string) =>
+      customHash(project([fetches], [{ type: 'plugin', use: 'myorg/gauge', props: { url } }]))
+    expect(to('https://ok.example/x')).not.toBe(to('https://elsewhere.example/x'))
+  })
+
   test('a plugin written for another API version is refused', () => {
     expect(() => compilePlugin(spec({ api: PLUGIN_API + 1 }))).toThrow('plugin API')
     expect(() => compilePlugin(spec({ use: 'gauge' }))).toThrow('needs a scope')

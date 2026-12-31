@@ -34,10 +34,26 @@ export function customHash(project: Project): string | null {
   const scenes = custom.map((s) => (s.kind === 'custom' ? [s.id, s.html, s.css, s.script] : []))
   // A project with no plugins hashes exactly as it did before they existed, so
   // nobody is asked to trust again for a feature they are not using.
+  //
+  // With plugins, the blocks that use them are hashed too, not only the scripts.
+  // A script is the code, but its props are what the code acts on: a plugin whose
+  // author wrote `fetch(b.props.url)` is doing what it was trusted to do, and
+  // changing that url changes where a trusted plugin reaches. Covering the props
+  // means a pulled change asks again; edits made here keep trust through
+  // keepTrust, so the user's own work does not.
+  const uses = plugins.length
+    ? project.scenes.flatMap((s) =>
+        s.kind === 'blocks'
+          ? s.blocks
+              .filter((b) => b.type === 'plugin')
+              .map((b) => [s.id, (b as { use: string }).use, (b as { props: unknown }).props])
+          : [],
+      )
+    : []
   const code =
     plugins.length === 0
       ? scenes
-      : { scenes, plugins: plugins.map((p) => [p.use, p.api, p.script]) }
+      : { scenes, plugins: plugins.map((p) => [p.use, p.api, p.script]), uses }
   return createHash('sha256').update(JSON.stringify(code)).digest('hex')
 }
 
