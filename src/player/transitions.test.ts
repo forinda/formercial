@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest'
-import { TRANSITIONS } from '@/core/project/project'
+import { DEFAULT_THEME, ProjectSchema, TRANSITIONS } from '@/core/project/project'
 import {
   TRANSITION_SPECS,
+  registerTransitions,
   defaultSeconds,
   defineTransition,
   openingEffect,
@@ -138,5 +139,52 @@ describe('the transition registry', () => {
     // than a cut.
     const unknown = 'luma-wipe' as (typeof TRANSITIONS)[number]
     expect(transitionEffect(unknown, 0.5, W, H)).toEqual(transitionEffect('cut', 0.5, W, H))
+  })
+})
+
+describe('a transition a plugin registers', () => {
+  // Registration is module-level, as it is in the real app: the config is read
+  // once at boot. These run after the tests above, which pin the built-in set.
+  const luma = defineTransition({
+    name: 'luma-wipe',
+    defaultSeconds: 0.6,
+    effect: (p) => ({ incoming: { opacity: p } }),
+  })
+
+  /** A project is the only way in: scenes are not validated on their own. */
+  const withTransition = (transition: string) => ({
+    version: 1,
+    name: 'n',
+    formats: ['16:9'],
+    theme: DEFAULT_THEME,
+    voice: { tts: 'edge-tts', rate: '+0%' },
+    scenes: [{ id: 's1', kind: 'blocks', blocks: [], caption: 'hi', transition }],
+  })
+
+  test('the schema refuses its name until it is registered', () => {
+    expect(ProjectSchema.safeParse(withTransition('luma-wipe')).success).toBe(false)
+
+    registerTransitions([luma])
+
+    const parsed = ProjectSchema.parse(withTransition('luma-wipe'))
+    expect(parsed.scenes[0].transition).toBe('luma-wipe')
+  })
+
+  test('and the player draws it, with its own duration', () => {
+    expect(defaultSeconds('luma-wipe')).toBe(0.6)
+    expect(transitionEffect('luma-wipe', 0.5, W, H)).toEqual({ incoming: { opacity: 0.5 } })
+    // No `opening` of its own, so it plays over the stage like the built-ins.
+    expect(openingEffect('luma-wipe', 0.5, W, H)).toEqual({ incoming: { opacity: 0.5 } })
+  })
+
+  test('a name nothing registered is still refused, so a typo is not drawn as a cut', () => {
+    const bad = ProjectSchema.safeParse(withTransition('fadde'))
+    expect(bad.success).toBe(false)
+    expect(JSON.stringify(bad.error?.issues)).toContain('not a transition this build knows')
+  })
+
+  test('two transitions cannot claim the same name', () => {
+    expect(() => registerTransitions([luma])).toThrow('two transitions are named "luma-wipe"')
+    expect(() => registerTransitions([{ ...luma, name: 'fade' }])).toThrow()
   })
 })
