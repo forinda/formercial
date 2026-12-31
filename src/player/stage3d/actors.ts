@@ -7,6 +7,7 @@
 // which also means every actor draws with the one instance the stage uses.
 import type * as THREE from 'three'
 import type { z } from 'zod'
+import { checkPluginId } from '@/core/plugin-id'
 import { registerActorSchema } from '@/core/project/project'
 import type { BlockCtx } from '../blocks'
 import type { ActorState, Stage3d } from './timeline'
@@ -51,6 +52,7 @@ export function defineActor<S extends z.ZodObject>(spec: {
   schema: S
   build: ActorBuild
 }) {
+  checkPluginId('actor kind', spec.kind)
   registerActorSchema(spec.schema)
   registerActorBuilder(spec.kind, spec.build)
   return spec

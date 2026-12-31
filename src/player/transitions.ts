@@ -2,6 +2,7 @@
 // or randomness, so a moment in a transition always draws the same frame. The
 // breaking effects cut the old scene's picture with one clip path instead of
 // copying it into pieces, which keeps them cheap to render.
+import { checkPluginId } from '@/core/plugin-id'
 import { registerTransitionName } from '@/core/project/project'
 
 export type Look = {
@@ -269,6 +270,7 @@ for (const spec of TRANSITION_SPECS) {
  */
 export function registerTransitions(specs: TransitionSpec[]) {
   for (const spec of specs) {
+    checkPluginId('transition', spec.name)
     if (BY_NAME.has(spec.name)) throw new Error(`two transitions are named "${spec.name}"`)
     BY_NAME.set(spec.name, spec)
     registerTransitionName(spec.name)

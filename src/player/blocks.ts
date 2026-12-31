@@ -2,6 +2,7 @@
 // that sets everything from the scene's local time, so the same time always
 // draws the same frame.
 import type { z } from 'zod'
+import { checkPluginId } from '@/core/plugin-id'
 import { registerBlockSchema } from '@/core/project/project'
 import type { Block, Format, Theme } from '@/core/project/project'
 import { doodleArt } from '@/core/project/doodle-layout'
@@ -1530,6 +1531,7 @@ const BY_TYPE = new Map<string, BlockDef<Block>>(
  * registry too (#152).
  */
 export function registerBlock(def: BlockDef<Block>) {
+  checkPluginId('block', def.type)
   if (BY_TYPE.has(def.type)) throw new Error(`two blocks are named "${def.type}"`)
   // The schema first: a block the player can draw but no project can name is
   // worse than a loud failure, and this is the half that is easy to leave out.
