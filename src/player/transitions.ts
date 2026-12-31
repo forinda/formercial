@@ -23,15 +23,36 @@ export type Effect = {
   edges?: string
 }
 
-const SLOW: Partial<Record<Transition, number>> = {
-  flip: 0.7,
-  break: 0.8,
-  shatter: 1,
-  crumble: 1.1,
+/**
+ * One transition, whole: its name, how long it runs by default, what it draws,
+ * and what it does as the very first scene.
+ *
+ * It used to take three places to add one — a name in `TRANSITIONS`, a `case` in
+ * a switch, and a row in a duration table kept in step with both, plus a fourth
+ * for the four that need special handling when there is nothing to transition
+ * from. A transition now carries all of that itself.
+ */
+export type TransitionSpec = {
+  name: Transition
+  /** Used when a scene does not set `transitionSeconds`. */
+  defaultSeconds: number
+  /** What each scene looks like `p` of the way through (0 to 1), in a `w` by `h` stage. */
+  effect(p: number, w: number, h: number): Effect
+  /**
+   * The first scene, with nothing before it. Left out, the transition plays over
+   * the stage as usual; effects that need an old picture to break or turn away
+   * from give one that simply shows the scene.
+   */
+  opening?(p: number, w: number, h: number): Effect
 }
-export const defaultSeconds = (kind: Transition) => SLOW[kind] ?? 0.45
+
+export const defineTransition = (spec: TransitionSpec): TransitionSpec => spec
+
+/** Nothing to transition from: just show it. */
+const showScene = (): Effect => ({ incoming: {} })
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x))
+const ease = (p: number) => 1 - (1 - p) ** 2
 const n = (x: number) => Math.round(x * 10) / 10
 /** The same number for the same seed, everywhere: a stand-in for randomness. */
 const seeded = (seed: number) => {
@@ -159,26 +180,41 @@ const breaking = (shapes: string[]): Effect => ({
   edges: shapes.join(' '),
 })
 
-/** What each scene looks like `p` of the way through (0 to 1), in a `w` by `h` stage. */
-export function transitionEffect(kind: Transition, p: number, w: number, h: number): Effect {
-  const eased = 1 - (1 - p) ** 2
-  switch (kind) {
-    case 'cut':
-      return { incoming: {} }
-    case 'fade':
-      return { incoming: { opacity: eased } }
-    case 'slide':
-      return { incoming: { opacity: eased, shift: (1 - eased) * 6 } }
-    case 'wipe':
-      return { incoming: { clipPath: `inset(0 ${n((1 - eased) * 100)}% 0 0)` } }
-    case 'zoom':
-      return {
-        incoming: { opacity: eased, transform: `scale(${(0.82 + 0.18 * eased).toFixed(3)})` },
-        outgoing: { transform: `scale(${(1 + 0.12 * eased).toFixed(3)})` },
-      }
-    case 'iris':
-      return { incoming: { clipPath: `circle(${n(eased * 72)}% at 50% 50%)` } }
-    case 'flip': {
+export const TRANSITION_SPECS: TransitionSpec[] = [
+  defineTransition({ name: 'cut', defaultSeconds: 0.45, effect: () => ({ incoming: {} }) }),
+  defineTransition({
+    name: 'fade',
+    defaultSeconds: 0.45,
+    effect: (p) => ({ incoming: { opacity: ease(p) } }),
+  }),
+  defineTransition({
+    name: 'slide',
+    defaultSeconds: 0.45,
+    effect: (p) => ({ incoming: { opacity: ease(p), shift: (1 - ease(p)) * 6 } }),
+  }),
+  defineTransition({
+    name: 'wipe',
+    defaultSeconds: 0.45,
+    effect: (p) => ({ incoming: { clipPath: `inset(0 ${n((1 - ease(p)) * 100)}% 0 0)` } }),
+  }),
+  defineTransition({
+    name: 'zoom',
+    defaultSeconds: 0.45,
+    effect: (p) => ({
+      incoming: { opacity: ease(p), transform: `scale(${(0.82 + 0.18 * ease(p)).toFixed(3)})` },
+      outgoing: { transform: `scale(${(1 + 0.12 * ease(p)).toFixed(3)})` },
+    }),
+  }),
+  defineTransition({
+    name: 'iris',
+    defaultSeconds: 0.45,
+    effect: (p) => ({ incoming: { clipPath: `circle(${n(ease(p) * 72)}% at 50% 50%)` } }),
+  }),
+  defineTransition({
+    name: 'flip',
+    defaultSeconds: 0.7,
+    opening: showScene,
+    effect: (p, w) => {
       const depth = `perspective(${Math.round(Math.max(w * 1.6, 1))}px)`
       return p < 0.5
         ? {
@@ -191,25 +227,54 @@ export function transitionEffect(kind: Transition, p: number, w: number, h: numb
             // Past halfway it's turned away: only the new side shows.
             outgoing: { opacity: 0 },
           }
-    }
-    case 'blinds':
-      return { incoming: { clipPath: clip(blinds(eased, w, h)) } }
-    case 'break':
-      return breaking(broken(p, w, h))
-    case 'shatter':
-      return breaking(shards(p, w, h))
-    case 'crumble':
-      return breaking(crumbs(p, w, h))
-  }
+    },
+  }),
+  defineTransition({
+    name: 'blinds',
+    defaultSeconds: 0.45,
+    effect: (p, w, h) => ({ incoming: { clipPath: clip(blinds(ease(p), w, h)) } }),
+  }),
+  defineTransition({
+    name: 'break',
+    defaultSeconds: 0.8,
+    opening: showScene,
+    effect: (p, w, h) => breaking(broken(p, w, h)),
+  }),
+  defineTransition({
+    name: 'shatter',
+    defaultSeconds: 1,
+    opening: showScene,
+    effect: (p, w, h) => breaking(shards(p, w, h)),
+  }),
+  defineTransition({
+    name: 'crumble',
+    defaultSeconds: 1.1,
+    opening: showScene,
+    effect: (p, w, h) => breaking(crumbs(p, w, h)),
+  }),
+]
+
+const BY_NAME = new Map<string, TransitionSpec>()
+for (const spec of TRANSITION_SPECS) {
+  if (BY_NAME.has(spec.name)) throw new Error(`two transitions are named "${spec.name}"`)
+  BY_NAME.set(spec.name, spec)
+}
+
+/** The registered transition, or `cut` for a name nothing claims. */
+const spec = (kind: Transition): TransitionSpec => BY_NAME.get(kind) ?? BY_NAME.get('cut')!
+
+export const defaultSeconds = (kind: Transition) => spec(kind).defaultSeconds
+
+/** What each scene looks like `p` of the way through (0 to 1), in a `w` by `h` stage. */
+export function transitionEffect(kind: Transition, p: number, w: number, h: number): Effect {
+  return spec(kind).effect(p, w, h)
 }
 
 /**
- * The first scene, with nothing before it: effects that need an old picture to
- * break or turn away from just show the scene, and the rest play over the stage.
+ * The first scene, with nothing before it: a transition that needs an old
+ * picture says so with its own `opening`, and the rest play over the stage.
  */
 export function openingEffect(kind: Transition, p: number, w: number, h: number): Effect {
-  if (kind === 'break' || kind === 'shatter' || kind === 'crumble' || kind === 'flip') {
-    return { incoming: {} }
-  }
-  return transitionEffect(kind, p, w, h)
+  const t = spec(kind)
+  return (t.opening ?? t.effect)(p, w, h)
 }
