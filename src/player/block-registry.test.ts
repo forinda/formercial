@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, expect, test } from 'vitest'
-import { BLOCKS, type BlockDef, blockDef, registerBlock } from './blocks'
+import { type BlockDef, blockDef, blockDefs, registerBlock } from './blocks'
 
-/** Stated here rather than read back from BLOCKS, so a change has to be meant. */
+/** Stated here rather than read back from the registry, so a change has to be meant. */
 const BUILT_IN = [
   'eyebrow',
   'headline',
@@ -27,14 +27,16 @@ const BUILT_IN = [
 
 describe('the block registry', () => {
   test('it holds exactly the nineteen built-in types', () => {
-    expect(Object.keys(BLOCKS).sort()).toEqual([...BUILT_IN].sort())
+    expect(
+      blockDefs()
+        .map((d) => d.type)
+        .sort(),
+    ).toEqual([...BUILT_IN].sort())
     for (const type of BUILT_IN) expect(blockDef(type), type).toBeDefined()
   })
 
-  test("each block's own type matches the key it is filed under", () => {
-    // The two could drift while BLOCKS is still written out by hand; once it is
-    // built from the registry they cannot, and this is what says so until then.
-    for (const [key, def] of Object.entries(BLOCKS)) expect(def.type, key).toBe(key)
+  test('each block is filed under its own type', () => {
+    for (const def of blockDefs()) expect(blockDef(def.type), def.type).toBe(def)
   })
 
   test('a registered block is found and drawn like any other', () => {
@@ -65,7 +67,7 @@ describe('the block registry', () => {
   })
 
   test('two blocks cannot claim the same type', () => {
-    expect(() => registerBlock(BLOCKS.text as BlockDef<never>)).toThrow(
+    expect(() => registerBlock(blockDef('text') as BlockDef<never>)).toThrow(
       'two blocks are named "text"',
     )
   })

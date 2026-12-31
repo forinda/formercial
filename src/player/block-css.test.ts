@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, test } from 'vitest'
-import { BLOCKS, blockCss } from './blocks'
+import { blockCss, blockDefs } from './blocks'
 import { SCENE_CSS } from './styles'
 
 const sheet = () => `${SCENE_CSS}\n${blockCss()}`
@@ -13,7 +13,8 @@ const rules = (css: string) =>
 describe('a block carrying its own CSS', () => {
   test('every rule it declares reaches the sheet', () => {
     const inSheet = rules(sheet())
-    for (const [type, def] of Object.entries(BLOCKS)) {
+    for (const def of blockDefs()) {
+      const type = def.type
       if (!def.css) continue
       for (const rule of rules(def.css)) expect(inSheet, `${type}: ${rule}`).toContain(rule)
     }
@@ -32,7 +33,7 @@ describe('a block carrying its own CSS', () => {
     // about ownership, so they stay in SCENE_CSS on purpose.
     for (const shared of ['.code, .term, .tree', '.run .array', '.run .stk-pile', '.stack']) {
       expect(SCENE_CSS, shared).toContain(`${shared} {`)
-      for (const def of Object.values(BLOCKS)) expect(def.css ?? '', shared).not.toContain(shared)
+      for (const def of blockDefs()) expect(def.css ?? '', shared).not.toContain(shared)
     }
   })
 })
@@ -40,7 +41,8 @@ describe('a block carrying its own CSS', () => {
 describe('a block saying how it looks in one shape of frame', () => {
   test('its plain rules reach the sheet wrapped in the host selector', () => {
     const inSheet = rules(sheet())
-    for (const [type, def] of Object.entries(BLOCKS)) {
+    for (const def of blockDefs()) {
+      const type = def.type
       for (const [format, css] of Object.entries(def.formats ?? {})) {
         for (const rule of rules(css)) {
           const brace = rule.indexOf('{')
@@ -58,7 +60,8 @@ describe('a block saying how it looks in one shape of frame', () => {
   test('no block writes the host selector itself', () => {
     // The point of `formats` is that a block does not repeat it on every rule.
     // One written by hand would come out doubled, and still look plausible.
-    for (const [type, def] of Object.entries(BLOCKS)) {
+    for (const def of blockDefs()) {
+      const type = def.type
       for (const css of Object.values(def.formats ?? {})) expect(css, type).not.toContain(':host')
       expect(def.css ?? '', type).not.toContain('data-format')
     }
