@@ -41,7 +41,7 @@ export default defineConfig({
     ssr: true,
     outDir: 'dist',
     sourcemap: true,
-    rollupOptions: {
+    rolldownOptions: {
       input: fileURLToPath(new URL('./src/index.ts', import.meta.url)),
       output: { format: 'esm' },
     },
