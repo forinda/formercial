@@ -16,7 +16,7 @@ import { voiceProject } from '@/core/voice/voice-project'
 import { FormercialSettings, checkFps } from '@/core/settings'
 import { createTrust } from '@/core/storage/trust'
 import { PRESETS, fromPreset, storePresetFonts } from '@/presets'
-import { openWorkspace } from '@/core/storage/workspace'
+import { openWorkspace } from '@/core/storage/open'
 
 /** One line per doodle whose words are too small to read in a format. */
 export const smallTextLines = (found: SmallText[]) =>

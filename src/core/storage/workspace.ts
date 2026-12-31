@@ -1,9 +1,13 @@
-// The projects folder, through @forinda/kickjs-storage: every read and write of
-// a project goes here, so swapping the disk driver for S3 is a config change.
+// The projects folder, over the `Files` contract: every read and write of a
+// project goes here, so the driver underneath it — a disk, a bucket, a plain
+// folder in the headless renderer — is a wiring choice.
+//
+// History is optional and lives in its own module: nothing here imports it, so a
+// workspace without one carries no database.
 import { createHash } from 'node:crypto'
-import { checkKey, type Body, type FileInfo, type Storage } from '@forinda/kickjs-storage'
-import { FormercialSettings } from '@/core/settings'
-import { historyFileFor, openHistory, type History } from './history'
+import { checkKey } from '@forinda/kickjs-storage'
+import type { FileBody, FileStat, Files } from './files'
+import type { History } from './history'
 import { SLUG, parseProject, type Project } from '@/core/project/project'
 
 /** What the projects page shows for one project, without loading all of it there. */
@@ -41,13 +45,7 @@ export type Workspace = ReturnType<typeof createWorkspace>
 
 const versionOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
-/** A workspace with its undo history, kept beside the projects in `root`. */
-export function openWorkspace(storage: Storage, at: { cwd: string; root: string }) {
-  const file = historyFileFor(at.cwd, at.root, FormercialSettings.get().historyFile)
-  return createWorkspace(storage, { history: openHistory(file) })
-}
-
-export function createWorkspace(storage: Storage, opts: { history?: History } = {}) {
+export function createWorkspace(storage: Files, opts: { history?: History } = {}) {
   const { history } = opts
   // History is a safety net: if it fails, the save still goes through.
   const remember = async (slug: string, bytes: Uint8Array | null, source: string) => {
@@ -105,9 +103,9 @@ export function createWorkspace(storage: Storage, opts: { history?: History } = 
     redo: (slug: string) => step(slug, 'redo'),
     key,
     getFile,
-    putFile: (slug: string, path: string, body: Body) => storage.put(key(slug, path), body),
+    putFile: (slug: string, path: string, body: FileBody) => storage.put(key(slug, path), body),
     deleteFile: (slug: string, path: string) => storage.delete(key(slug, path)),
-    stat: (slug: string, path: string): Promise<FileInfo | null> => storage.stat(key(slug, path)),
+    stat: (slug: string, path: string): Promise<FileStat | null> => storage.stat(key(slug, path)),
 
     async list(): Promise<ProjectSummary[]> {
       const out: ProjectSummary[] = []
