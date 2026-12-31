@@ -104,3 +104,45 @@ describe('audioGraph', () => {
     expect(g.filter).toContain('anoisesrc=color=pink')
   })
 })
+
+describe('a silent hold at each end', () => {
+  const padded = (lead: number, tail: number) =>
+    parseProject({
+      ...proj([
+        { id: 'a', minSeconds: 2 },
+        { id: 'b', minSeconds: 2 },
+      ]),
+      leadSeconds: lead,
+      tailSeconds: tail,
+    })
+  const resolve = (p: Project) =>
+    resolveTimeline(
+      p,
+      { a: { path: 'a.mp3', seconds: 1 }, b: { path: 'b.mp3', seconds: 1 } },
+      () => 0,
+    )
+
+  test('the lead pushes every scene and the tail only the total', () => {
+    const plain = resolve(padded(0, 0))
+    const held = resolve(padded(1, 1.5))
+    expect(held.scenes[0]!.start).toBe(1)
+    expect(held.scenes[1]!.start).toBe(plain.scenes[1]!.start + 1)
+    // Scene lengths are untouched: the hold is time around them, not inside.
+    expect(held.scenes.map((s) => s.length)).toEqual(plain.scenes.map((s) => s.length))
+    expect(held.total).toBe(plain.total + 2.5)
+  })
+
+  test('the sound moves with the picture', () => {
+    // Every clip is delayed by its scene's start, so scene one's voice began on
+    // frame 0, under the opening fade. It now waits out the hold with it.
+    expect(audioGraph(resolve(padded(0, 0))).filter).toContain('adelay=0:all=1[v0]')
+    expect(audioGraph(resolve(padded(1, 0))).filter).toContain('adelay=1000:all=1[v0]')
+  })
+
+  test('both default to nothing, so no project moves until it asks', () => {
+    const p = proj([{ id: 'a', minSeconds: 2 }])
+    expect(p.leadSeconds).toBe(0)
+    expect(p.tailSeconds).toBe(0)
+    expect(resolve(p).scenes[0]!.start).toBe(0)
+  })
+})

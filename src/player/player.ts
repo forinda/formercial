@@ -295,7 +295,12 @@ export function createPlayer(
   function frame(t: number) {
     const i = indexAt(t)
     const current = scenes[i]
-    const local = t - current.at.start
+    // Clamped like every other scene is drawn. With a lead pad there is time
+    // before the first scene starts and after the last one ends, and an
+    // unclamped local there is negative or past the end — where a looping GIF
+    // or the blinking caret lands on a phase it has nowhere else. Held at 0 it
+    // is a still frame, which is what a silent hold is.
+    const local = Math.min(current.at.length, Math.max(0, t - current.at.start))
     const kind = current.scene.transition
     const previous = i > 0 ? scenes[i - 1] : undefined
     // No longer than either scene it sits between can give it. `transitionSeconds`

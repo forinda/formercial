@@ -17,7 +17,9 @@ export function resolveTimeline(
   /** How long a scene's blocks take to appear, plus `read` seconds to read them. */
   needs: (s: Scene, read?: number) => number,
 ): Timeline {
-  let at = 0
+  // The lead pushes every scene, and with them every clip's adelay, so the
+  // sound moves with the picture instead of starting under the opening fade.
+  let at = tenths(project.leadSeconds)
   const scenes = project.scenes.map((scene) => {
     const clip = clips[scene.id]
     const pause = project.pauseSeconds
@@ -34,5 +36,5 @@ export function resolveTimeline(
     at += length
     return entry
   })
-  return { scenes, total: at / 10 }
+  return { scenes, total: (at + tenths(project.tailSeconds)) / 10 }
 }
