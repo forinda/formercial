@@ -287,6 +287,7 @@ function Watch(props: { project: Project; block: Doodle; tall: boolean; onDone()
       caption: '',
       spoken: '',
       minSeconds: 0,
+      gain: 0,
       transition: 'cut',
       voice: 'tts',
     }

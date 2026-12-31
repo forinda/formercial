@@ -131,6 +131,16 @@ describe('voiceProject', { timeout: 20_000 }, () => {
     expect(clips.a?.trim?.end).toBeCloseTo(2, 1)
   })
 
+  test("a scene's own gain is added to what its clip measured", async () => {
+    const p = project([scene('a', 'Hello')])
+    const withGain = { ...p, scenes: [{ ...p.scenes[0]!, gain: 3 }] }
+    const ws = await setup(withGain)
+    const clips = await voiceProject(ws, 'demo', fake().provider)
+    // A synthetic clip measures nothing to correct, so the scene's own 3 dB is
+    // the whole of it.
+    expect(clips.a?.gain).toBe(3)
+  })
+
   test('skips empty spoken lines', async () => {
     const ws = await setup(project([scene('a', 'Shown', { spoken: '   ' })]))
     const { provider, calls } = fake()

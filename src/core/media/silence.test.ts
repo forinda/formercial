@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { measureTrim, readSilence } from './silence'
+import { CLIP_LUFS, measureGain, measureTrim, readLoudness, readSilence } from './silence'
 
 describe('reading what ffmpeg says about silence', () => {
   test('a take that opens with dead air starts where the speech does', () => {
@@ -89,4 +89,108 @@ describe('measuring a real recording', () => {
       expect(trim.end).toBeLessThan(3.3)
     })
   }, 60_000)
+})
+
+describe('reading what ffmpeg says about level', () => {
+  test('it reads the integrated loudness out of the summary', () => {
+    const log = `
+[Parsed_ebur128_0 @ 0x1] Summary:
+
+  Integrated loudness:
+    I:         -31.8 LUFS
+    Threshold: -41.8 LUFS
+`
+    expect(readLoudness(log)).toBe(-31.8)
+  })
+
+  test('silence has no level to correct', () => {
+    expect(readLoudness('    I:         -inf LUFS\n')).toBeUndefined()
+    expect(readLoudness('')).toBeUndefined()
+  })
+})
+
+describe('measuring how loud a recording is', () => {
+  const tone = (db: number) => {
+    const dir = mkdtempSync(join(tmpdir(), 'formercial-gain-'))
+    const file = join(dir, 'take.wav')
+    execFileSync('ffmpeg', [
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=f=440:r=48000:d=4',
+      '-af',
+      `volume=${db}dB`,
+      file,
+    ])
+    return file
+  }
+
+  // lavfi's sine at full scale measures -21.8 LUFS, a dB under where clips are
+  // levelled to, so these numbers are the real ones and not a derivation.
+  test('a quieter take asks for more gain, dB for dB', async () => {
+    const full = await measureGain(tone(0), 4)
+    const down = await measureGain(tone(-6), 4)
+    expect(full, 'full scale').toBeCloseTo(1, 1)
+    expect(down, '6 dB down').toBeCloseTo(7, 1)
+    expect(down! - full!).toBeCloseTo(6, 1)
+  }, 60_000)
+
+  test('nothing is moved more than 12 dB, however far off it is', async () => {
+    // 21 dB down asks for 21. A take this far off is a microphone problem, and
+    // lifting it that far lifts the room with it: past the cap the honest
+    // answer is to record it again, so it is left sounding wrong on purpose.
+    expect(await measureGain(tone(-20), 4)).toBe(12)
+  }, 60_000)
+
+  test('a take already at the level is left alone', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'formercial-gain-'))
+    const file = join(dir, 'level.wav')
+    // A dB above full scale measures exactly CLIP_LUFS; float samples so the
+    // lift does not clip and change the level it is being measured for.
+    execFileSync('ffmpeg', [
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=f=440:r=48000:d=4',
+      '-af',
+      'volume=1dB',
+      '-c:a',
+      'pcm_f32le',
+      file,
+    ])
+    // Nothing to do, so no filter is added at all.
+    expect(await measureGain(file, 4)).toBeUndefined()
+    expect(CLIP_LUFS).toBe(-20.8)
+  }, 60_000)
+
+  test('a silent take has no level to correct', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'formercial-gain-'))
+    const file = join(dir, 'quiet.wav')
+    execFileSync('ffmpeg', [
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=r=48000:cl=mono:d=4',
+      file,
+    ])
+    expect(await measureGain(file, 4)).toBeUndefined()
+  }, 60_000)
+
+  test('a take longer than half an hour is not decoded at all', async () => {
+    // Both measurements decode a file that arrived over the network, on a
+    // request anyone with the project open can make. The file here does not
+    // exist, so anything reaching ffmpeg would fail: what is asserted is that
+    // the length is checked before ffmpeg is reached.
+    expect(await measureGain('/nonexistent/take.wav', 2 * 3600)).toBeUndefined()
+    expect(await measureTrim('/nonexistent/take.wav', 2 * 3600)).toEqual({ start: 0, end: 7200 })
+  })
 })

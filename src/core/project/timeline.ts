@@ -16,6 +16,11 @@ export type Clip = {
    * rewritten, so this can be measured again or ignored.
    */
   trim?: { start: number; end: number }
+  /**
+   * How far this clip's level is moved before anything mixes it, in dB: what
+   * its own measurement asks for, plus whatever its scene asks for on top.
+   */
+  gain?: number
 }
 export type TimelineScene = { id: string; start: number; length: number; clip?: Clip }
 export type Timeline = { scenes: TimelineScene[]; total: number }

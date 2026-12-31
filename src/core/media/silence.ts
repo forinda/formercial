@@ -1,10 +1,59 @@
-// What to leave out of a recording: the dead air before someone speaks and
-// after they stop. The file itself is never rewritten, so a trim can be
-// measured again, widened, or ignored.
+// What to leave out of a recording and how loud it is: the dead air before
+// someone speaks and after they stop, and how far its level sits from the one
+// everything else arrives at. The file itself is never rewritten, so both can
+// be measured again, adjusted by hand, or ignored.
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
+
+/**
+ * The longest a measurement is allowed to run, and the longest take it is run
+ * on at all.
+ *
+ * Both of these decode a file that arrived over the network, on a request
+ * anybody with the project open can make. A damaged or deliberately awkward
+ * container can keep ffmpeg busy for far longer than its own length suggests,
+ * so the clock is the real bound and the length is a cheap one taken first.
+ * Past either, the clip is used whole: the worst case is dead air left in, not
+ * a request that never ends.
+ */
+const MEASURE_MS = 20_000
+const LONGEST = 30 * 60
+
+/** ffmpeg's own report of a file, with nothing decoded but its audio. */
+async function report(file: string, filter: string): Promise<string> {
+  const { stderr } = await exec(
+    'ffmpeg',
+    [
+      // Local files only: a crafted upload can't make ffmpeg fetch anything.
+      '-protocol_whitelist',
+      'file,pipe',
+      '-v',
+      'info',
+      '-nostats',
+      '-i',
+      file,
+      // Audio only. A recording carrying video, subtitle or data streams has
+      // no reason to have them decoded here, and a picture track is the
+      // expensive part of a WebM.
+      '-vn',
+      '-sn',
+      '-dn',
+      '-map',
+      '0:a:0',
+      '-af',
+      filter,
+      '-f',
+      'null',
+      '-',
+    ],
+    // SIGTERM is what ffmpeg catches to finish writing; nothing here wants the
+    // output, so a measurement past its time is killed outright.
+    { maxBuffer: 4 << 20, timeout: MEASURE_MS, killSignal: 'SIGKILL' },
+  ).catch(() => ({ stderr: '' }))
+  return String(stderr)
+}
 
 /** Seconds of a clip worth playing, as an offset and an end. */
 export type Trim = { start: number; end: number }
@@ -52,27 +101,50 @@ export function readSilence(log: string, seconds: number): Trim {
 
 /** Measure a recording's dead air with ffmpeg, without touching the file. */
 export async function measureTrim(file: string, seconds: number): Promise<Trim> {
+  if (!(seconds > 0) || seconds > LONGEST) return { start: 0, end: seconds }
   // silencedetect reports on stderr, and the shared run() helper resolves with
   // stdout — which for this command is empty, so it has to be read directly.
-  // -nostats keeps the progress spam out of what we parse.
-  const { stderr } = await exec(
-    'ffmpeg',
-    [
-      // Local files only: a crafted upload can't make ffmpeg fetch anything.
-      '-protocol_whitelist',
-      'file,pipe',
-      '-v',
-      'info',
-      '-nostats',
-      '-i',
-      file,
-      '-af',
-      `silencedetect=noise=${FLOOR}:d=${HOLD}`,
-      '-f',
-      'null',
-      '-',
-    ],
-    { maxBuffer: 4 << 20 },
-  ).catch(() => ({ stderr: '' }))
-  return readSilence(String(stderr), seconds)
+  const log = await report(file, `silencedetect=noise=${FLOOR}:d=${HOLD}`)
+  return readSilence(log, seconds)
+}
+
+/**
+ * The level every clip is brought to before anything mixes it, in LUFS.
+ *
+ * A real en-US-AvaNeural clip measures -20.8, so this is where the synthetic
+ * voice already sits: a project of nothing but TTS is unchanged by any of this,
+ * and a recording is brought to meet it rather than the other way round.
+ */
+export const CLIP_LUFS = -20.8
+
+/**
+ * The most a clip's level is moved, in dB.
+ *
+ * A take 20 dB down is a microphone problem, and lifting it that far lifts the
+ * room with it. Past this the honest answer is to record it again, so the gain
+ * stops here and the result still sounds wrong on purpose.
+ */
+const MOST = 12
+
+/** How far a clip is from CLIP_LUFS, in dB, from ffmpeg's own measurement. */
+export function readLoudness(log: string): number | undefined {
+  // ebur128 prints a summary block at the end; the framelog is turned off, so
+  // "I:" appears once.
+  const found = /^\s*I:\s*(-?[\d.]+)\s*LUFS/m.exec(log)
+  const lufs = found ? Number(found[1]) : NaN
+  // A silent clip measures -inf, which is not a level to correct.
+  return Number.isFinite(lufs) && lufs > -70 ? lufs : undefined
+}
+
+/**
+ * The gain that brings a clip to CLIP_LUFS, rounded to a tenth of a dB and held
+ * inside MOST. Undefined when there is nothing to measure or nothing to do.
+ */
+export async function measureGain(file: string, seconds: number): Promise<number | undefined> {
+  if (!(seconds > 0) || seconds > LONGEST) return undefined
+  const lufs = readLoudness(await report(file, 'ebur128=framelog=quiet'))
+  if (lufs === undefined) return undefined
+  const gain = Math.round(Math.max(-MOST, Math.min(MOST, CLIP_LUFS - lufs)) * 10) / 10
+  // Under a tenth of a dB is not a difference anybody hears.
+  return Math.abs(gain) < 0.1 ? undefined : gain
 }

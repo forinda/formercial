@@ -3,7 +3,7 @@
 import { mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { probeSeconds } from '@/core/media/media'
-import { measureTrim } from '@/core/media/silence'
+import { measureGain, measureTrim } from '@/core/media/silence'
 import type { Project, Scene } from '@/core/project/project'
 import type { Clip, Word } from '@/core/project/timeline'
 import { withWorkdir } from '@/core/storage/workdir'
@@ -29,10 +29,17 @@ async function recordedClip(ws: Workspace, slug: string, path: string): Promise<
     const seconds = await probeSeconds(file)
     const trim = await measureTrim(file, seconds)
     const whole = trim.start === 0 && trim.end === seconds
+    // A recording's level is the microphone's and the room's; the synthetic
+    // voice's is always the same. Measured here, the two arrive at one level
+    // and the music ducks by the same amount under either.
+    const gain = await measureGain(file, seconds)
     return {
-      result: whole
-        ? { path, seconds }
-        : { path, seconds: Number((trim.end - trim.start).toFixed(3)), trim },
+      result: {
+        path,
+        seconds: whole ? seconds : Number((trim.end - trim.start).toFixed(3)),
+        ...(whole ? {} : { trim }),
+        ...(gain === undefined ? {} : { gain }),
+      },
       outputs: [],
     }
   })
@@ -62,7 +69,28 @@ export async function clipLengths(
         : { path: ttsPath(scene.id), seconds }
     }
   }
-  return out
+  return withSceneGain(project, out)
+}
+
+/**
+ * What each scene asks for, on top of what its clip measured, so a deliberate
+ * change survives the levelling instead of fighting it.
+ *
+ * Applied where both paths end rather than where clips are built: clips made
+ * during a render are assembled in a second place, and one of the two is easy
+ * to miss.
+ */
+function withSceneGain(
+  project: Project,
+  clips: Record<string, Clip | undefined>,
+): Record<string, Clip | undefined> {
+  for (const scene of project.scenes) {
+    const clip = clips[scene.id]
+    if (!clip || !scene.gain) continue
+    const gain = Math.round(((clip.gain ?? 0) + scene.gain) * 10) / 10
+    clips[scene.id] = gain ? { ...clip, gain } : { ...clip, gain: undefined }
+  }
+  return clips
 }
 
 export async function voiceProject(
@@ -103,5 +131,5 @@ export async function voiceProject(
     clips[scene.id] = words ? { path, seconds, words } : { path, seconds }
   }
   opts.onProgress?.(todo.length, todo.length)
-  return clips
+  return withSceneGain(project, clips)
 }

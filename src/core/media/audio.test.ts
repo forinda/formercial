@@ -244,6 +244,23 @@ describe('audioGraph', () => {
     expect(audioGraph(VOICED).filter).not.toContain('atrim')
   })
 
+  test('a clip is brought to level before the mix, not after it', () => {
+    const { filter } = audioGraph({
+      scenes: [
+        { id: 'a', start: 0, length: 1, clip: { path: 'voice/a.mp3', seconds: 1, gain: 4.2 } },
+      ],
+      total: 1,
+    })
+    expect(filter).toContain('volume=4.2dB')
+    // Before amix: two clips levelled after it would still be mixed at the
+    // levels they came in at, and the duck would be read off that.
+    expect(filter.indexOf('volume=4.2dB')).toBeLessThan(filter.indexOf('amix'))
+  })
+
+  test('a clip already at the level gets no volume filter', () => {
+    expect(audioGraph(VOICED).filter).not.toContain('volume=')
+  })
+
   test('duck reaches the filter as the ratio its amount needs, clamped', () => {
     const ratio = (duck: number) =>
       /ratio=([\d.]+)/.exec(audioGraph(VOICED, { input: 2, volume: 1, duck })!.filter)![1]

@@ -830,6 +830,14 @@ const sceneBase = {
   caption: z.string(),
   spoken: z.string().optional(),
   voice: z.enum(['tts', 'recording']).default('tts'),
+  /**
+   * This scene's voice, louder or quieter, in dB.
+   *
+   * Every clip is already brought to one level, so this is for the times that
+   * measurement is not what you wanted: a line that should land harder, or a
+   * take recorded somewhere the measurement reads wrong.
+   */
+  gain: z.number().min(-12).max(12).default(0),
 }
 
 const SceneSchema = z.discriminatedUnion('kind', [

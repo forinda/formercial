@@ -189,7 +189,11 @@ export function audioGraph(
     const cut = t
       ? `atrim=start=${t.start.toFixed(3)}:end=${t.end.toFixed(3)},asetpts=N/SR/TB,`
       : ''
-    return `[${i + 1}:a]${cut}${FORMAT},adelay=${Math.round(s.start * 1000)}:all=1[v${i}]`
+    // Levelled before the mix, so a recording and a synthetic line sit at the
+    // same loudness and the bed ducks by the same amount under either.
+    const g = s.clip!.gain
+    const level = g ? `volume=${g.toFixed(1)}dB,` : ''
+    return `[${i + 1}:a]${cut}${level}${FORMAT},adelay=${Math.round(s.start * 1000)}:all=1[v${i}]`
   })
   const voice = voiced.length
     ? `${voiced.map((_, i) => `[v${i}]`).join('')}amix=inputs=${voiced.length}:normalize=0`
