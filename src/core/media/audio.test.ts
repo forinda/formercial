@@ -860,7 +860,7 @@ describe('sounds laid over the scenes', () => {
     const { filter, inputs } = audioGraph(
       withSounds(
         { start: 0, length: 2 },
-        { start: 2, length: 2, sounds: [{ file: 'media/hit.mp3', at: 0.5, volume: 1 }] },
+        { start: 2, length: 2, sounds: [{ file: 'media/hit.mp3', at: 0.5, volume: 1, pan: 0 }] },
       ) as never,
     )
     expect(inputs).toEqual(['media/hit.mp3'])
@@ -869,7 +869,7 @@ describe('sounds laid over the scenes', () => {
   })
 
   test('one file used several times is read once', () => {
-    const hit = (at: number) => ({ file: 'media/hit.mp3', at, volume: 1 })
+    const hit = (at: number) => ({ file: 'media/hit.mp3', at, volume: 1, pan: 0 })
     const { filter, inputs } = audioGraph(
       withSounds({ start: 0, length: 4, sounds: [hit(0), hit(1), hit(2)] }) as never,
     )
@@ -886,7 +886,7 @@ describe('sounds laid over the scenes', () => {
       withSounds({
         start: 0,
         length: 2,
-        sounds: [{ file: 'media/hit.mp3', at: 0, volume: 1 }],
+        sounds: [{ file: 'media/hit.mp3', at: 0, volume: 1, pan: 0 }],
       }) as never,
     )
     expect(filter).not.toContain('asplit=1')
@@ -900,7 +900,7 @@ describe('sounds laid over the scenes', () => {
           start: 0,
           length: 2,
           clip: { path: 'voice/a.mp3', seconds: 2 },
-          sounds: [{ file: 'media/hit.mp3', at: 0, volume: 1 }],
+          sounds: [{ file: 'media/hit.mp3', at: 0, volume: 1, pan: 0 }],
         },
       ],
       total: 2,
@@ -919,7 +919,7 @@ describe('sounds laid over the scenes', () => {
       withSounds({
         start: 0,
         length: 2,
-        sounds: [{ file: 'media/hit.mp3', at: 0, volume: 1 }],
+        sounds: [{ file: 'media/hit.mp3', at: 0, volume: 1, pan: 0 }],
       }) as never,
     )
     // Nothing promises effects do not overlap each other or the voice, so the
@@ -934,7 +934,7 @@ describe('sounds laid over the scenes', () => {
       withSounds({
         start: 0,
         length: 2,
-        sounds: [{ file: 'media/hit.mp3', at: 0, volume: 1 }],
+        sounds: [{ file: 'media/hit.mp3', at: 0, volume: 1, pan: 0 }],
       }) as never,
     )
     expect(filter).not.toContain('volume=1.00')
@@ -942,7 +942,7 @@ describe('sounds laid over the scenes', () => {
       withSounds({
         start: 0,
         length: 2,
-        sounds: [{ file: 'media/hit.mp3', at: 0, volume: 0.4 }],
+        sounds: [{ file: 'media/hit.mp3', at: 0, volume: 0.4, pan: 0 }],
       }) as never,
     ).filter
     expect(quieter).toContain('volume=0.40')
@@ -957,15 +957,26 @@ describe('where a sound sits across the frame', () => {
   test('it keeps its power across the picture, so nothing dips in the middle', () => {
     for (const pan of [-1, -0.5, -0.2, 0.2, 0.5, 1]) {
       const [, l, r] = /c0=([\d.]+)\*c0\|c1=([\d.]+)\*c1/.exec(placed(pan))!
-      // A linear pan dips about 3 dB halfway; squares summing to one is what
-      // keeps a sound crossing the frame at one loudness.
-      expect(Number(l) ** 2 + Number(r) ** 2, `pan ${pan}`).toBeCloseTo(1, 2)
+      // A linear pan dips about 3 dB halfway; squares summing to the same thing
+      // everywhere is what keeps a sound crossing the frame at one loudness. Two,
+      // not one: the centre is the no-filter case, which is 1 in each channel.
+      expect(Number(l) ** 2 + Number(r) ** 2, `pan ${pan}`).toBeCloseTo(2, 2)
     }
+  })
+
+  test('the centre is that same power, so a hair off centre is not a 3 dB drop', () => {
+    // The gap this closes: plain cos/sin gives 0.707 either side at pan 0.001,
+    // half the power of the unpanned sound it is meant to be indistinguishable
+    // from, so the quietest hit in a mix was the one nobody meant to move.
+    const [, l, r] = /c0=([\d.]+)\*c0\|c1=([\d.]+)\*c1/.exec(placed(0.001))!
+    expect(Number(l) ** 2 + Number(r) ** 2).toBeCloseTo(2, 2)
+    expect(Number(l)).toBeCloseTo(1, 2)
+    expect(Number(r)).toBeCloseTo(1, 2)
   })
 
   test('left is left and right is right, and hard means hard', () => {
     const hardLeft = /c0=([\d.]+)\*c0\|c1=([\d.]+)\*c1/.exec(placed(-1))!
-    expect(Number(hardLeft[1])).toBeCloseTo(1, 2)
+    expect(Number(hardLeft[1])).toBeCloseTo(Math.SQRT2, 2)
     expect(Number(hardLeft[2])).toBeCloseTo(0, 2)
     const right = /c0=([\d.]+)\*c0\|c1=([\d.]+)\*c1/.exec(placed(0.5))!
     expect(Number(right[2])).toBeGreaterThan(Number(right[1]))
@@ -1017,7 +1028,7 @@ describe('a sound in a real render', () => {
     const graph = audioGraph({
       scenes: [
         { id: 'a', start: 0, length: 2 },
-        { id: 'b', start: 2, length: 2, sounds: [{ file: hit, at: 0, volume: 1 }] },
+        { id: 'b', start: 2, length: 2, sounds: [{ file: hit, at: 0, volume: 1, pan: 0 }] },
       ],
       total,
     } as never)

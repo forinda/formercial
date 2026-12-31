@@ -262,7 +262,10 @@ export function Preview(props: {
     voiced.current = key
     audio.current?.pause()
     const a = new Audio(fileUrl(props.slug, clip.path))
-    a.currentTime = time - scene.start
+    // The file still carries the dead air the timeline trimmed off, so playback
+    // starts where the speech does. Without this a recording that began with a
+    // second of silence played that silence and stopped before the words.
+    a.currentTime = (clip.trim?.start ?? 0) + (time - scene.start)
     void a.play().catch(() => {})
     audio.current = a
   }

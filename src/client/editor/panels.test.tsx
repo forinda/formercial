@@ -28,10 +28,10 @@ const project = (scenes: unknown[], rest: Record<string, unknown> = {}): Project
     ...rest,
   })
 
-const scene = (id: string, voice: 'tts' | 'recording') => ({
+const scene = (id: string, voice: 'tts' | 'recording', caption = 'Hello there') => ({
   id,
   kind: 'blocks',
-  caption: '',
+  caption,
   spoken: 'Hello',
   voice,
   blocks: [{ type: 'headline', text: 'x' }],
@@ -56,9 +56,9 @@ describe('what the panel says about word captions over a recording', () => {
 
   test('it counts, so one scene does not read as several', () => {
     const one = render(project([scene('demo', 'recording')], words))
-    expect(one).toContain('Scene demo is voiced')
+    expect(one).toContain('Scene demo is set to')
     const two = render(project([scene('a', 'recording'), scene('b', 'recording')], words))
-    expect(two).toContain('Scenes a, b are voiced')
+    expect(two).toContain('Scenes a, b are set to')
   })
 
   test('nothing is said when there is nothing to say', () => {
@@ -74,5 +74,9 @@ describe('what the panel says about word captions over a recording', () => {
       project([scene('demo', 'recording')], { captions: false, captionStyle: 'words' }),
     )
     expect(off).not.toContain('no word times')
+    // And a scene with no caption of its own draws none either way, so it has
+    // nothing to fall back and nothing to warn about.
+    const blank = render(project([scene('demo', 'recording', '  ')], words))
+    expect(blank).not.toContain('no word times')
   })
 })

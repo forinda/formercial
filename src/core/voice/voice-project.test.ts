@@ -141,6 +141,18 @@ describe('voiceProject', { timeout: 20_000 }, () => {
     expect(clips.a?.gain).toBe(3)
   })
 
+  test('a clip that already existed is levelled once, not twice', async () => {
+    const p = project([scene('a', 'Hello')])
+    const withGain = { ...p, scenes: [{ ...p.scenes[0]!, gain: 3 }] }
+    const ws = await setup(withGain)
+    // Made on the first call, found on the second. clipLengths levels what it
+    // finds, so levelling the merged set again added the scene's gain to itself:
+    // 3 dB asked for, 6 dB delivered.
+    await voiceProject(ws, 'demo', fake().provider)
+    const again = await voiceProject(ws, 'demo', fake().provider)
+    expect(again.a?.gain).toBe(3)
+  })
+
   test('skips empty spoken lines', async () => {
     const ws = await setup(project([scene('a', 'Shown', { spoken: '   ' })]))
     const { provider, calls } = fake()

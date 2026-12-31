@@ -132,9 +132,15 @@ function delivered(total: number, chain: string): string[] {
  * A sound moved across the stereo picture, as a filter: nothing when it is
  * centred.
  *
- * Constant power, so the two channels' squares always sum to one: a linear pan
- * dips about 3 dB in the middle, and a sound panning across the frame would be
- * heard to get quieter halfway and louder again.
+ * Constant power, so the two channels' squares always sum to the same thing
+ * wherever the sound sits: a linear pan dips about 3 dB in the middle, and a
+ * sound panning across the frame would be heard to get quieter halfway and
+ * louder again.
+ *
+ * Normalised to the centre, where the gains are 1 and the filter is left out
+ * altogether. Plain cos/sin peaks at 0.707 there, which is 3 dB under an
+ * unpanned sound — so `pan: 0.001`, a position no one can hear, would have made
+ * a hit audibly quieter than `pan: 0`.
  *
  * Each channel keeps its own content and is only scaled, so a stereo file
  * leaning right is not folded to mono on the way.
@@ -146,8 +152,8 @@ export function placed(pan: number): string {
   const x = Math.min(1, Math.max(-1, pan))
   if (x === 0) return ''
   const angle = ((x + 1) * Math.PI) / 4
-  const l = Math.cos(angle).toFixed(3)
-  const r = Math.sin(angle).toFixed(3)
+  const l = (Math.SQRT2 * Math.cos(angle)).toFixed(3)
+  const r = (Math.SQRT2 * Math.sin(angle)).toFixed(3)
   return `pan=stereo|c0=${l}*c0|c1=${r}*c1,`
 }
 

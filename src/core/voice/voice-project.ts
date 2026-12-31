@@ -76,9 +76,9 @@ export async function clipLengths(
  * What each scene asks for, on top of what its clip measured, so a deliberate
  * change survives the levelling instead of fighting it.
  *
- * Applied where both paths end rather than where clips are built: clips made
- * during a render are assembled in a second place, and one of the two is easy
- * to miss.
+ * Applied once per clip, to each path's own clips: `clipLengths` levels what it
+ * read from disk, and `voiceProject` levels only what it just generated. Over
+ * the merged set it would be applied twice to everything that already existed.
  */
 function withSceneGain(
   project: Project,
@@ -102,6 +102,9 @@ export async function voiceProject(
   const { project } = await ws.read(slug)
   const made = await readMade(ws, slug)
   const clips = await clipLengths(ws, slug, project)
+  // Only what this call makes: clipLengths has already levelled what it found,
+  // and a second pass over those would add the scene's gain to itself.
+  const fresh: Record<string, Clip | undefined> = {}
   const todo = project.scenes.filter(
     (s) => (!opts.only || s.id === opts.only) && s.spoken.trim() && !clips[s.id],
   )
@@ -128,8 +131,8 @@ export async function voiceProject(
       ? { stamp: stampOf(project, scene), seconds, words }
       : { stamp: stampOf(project, scene), seconds }
     await ws.putFile(slug, MADE, JSON.stringify(made, null, 2))
-    clips[scene.id] = words ? { path, seconds, words } : { path, seconds }
+    fresh[scene.id] = words ? { path, seconds, words } : { path, seconds }
   }
   opts.onProgress?.(todo.length, todo.length)
-  return withSceneGain(project, clips)
+  return { ...clips, ...withSceneGain(project, fresh) }
 }
