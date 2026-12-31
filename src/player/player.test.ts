@@ -963,3 +963,39 @@ describe('the hold at each end is a held frame', () => {
     expect(typed(), 'the tail is one still frame').toBe(last)
   })
 })
+
+describe('a block that fills the frame', () => {
+  const sceneWith = (...blocks: unknown[]) => [
+    { id: 'b', kind: 'blocks', caption: '', spoken: '', blocks },
+  ]
+
+  test('it is mounted outside the stack that gets zoomed down', () => {
+    const { host, player } = mount(
+      project(
+        sceneWith(
+          { type: 'stage3d', actors: [], timeline: [] },
+          { type: 'headline', text: 'Over the top of it' },
+        ),
+      ),
+    )
+    player.frame(0)
+    const root = host.querySelector<HTMLElement>('[data-scene="b"]')!.shadowRoot!
+    const canvas = root.querySelector('canvas')!
+    const stack = root.querySelector<HTMLElement>('.stack')!
+
+    // The stack is what a scene with more than fits is zoomed down by, and a
+    // canvas meant to fill the frame cannot be zoomed with it: scaled down it
+    // leaves a gap at the right and bottom, exactly when a sibling overflows.
+    expect(stack.contains(canvas)).toBe(false)
+    expect(root.querySelector<HTMLElement>('.scene')!.contains(canvas)).toBe(true)
+    // The ordinary block still goes in the stack, which is what lays it out.
+    expect(stack.textContent).toContain('Over the top of it')
+  })
+
+  test('an ordinary block is still in the stack', () => {
+    const { host, player } = mount(project(sceneWith({ type: 'headline', text: 'Hello' })))
+    player.frame(0)
+    const root = host.querySelector<HTMLElement>('[data-scene="b"]')!.shadowRoot!
+    expect(root.querySelector<HTMLElement>('.stack')!.childElementCount).toBe(1)
+  })
+})

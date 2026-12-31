@@ -166,7 +166,6 @@ export function createPlayer(
       const draws = scene.blocks.map((block) => {
         const wrap = document.createElement('div')
         wrap.className = 'block'
-        body.append(wrap)
         try {
           // A plugin block is drawn by the project's own plugin when there is one
           // to draw it; otherwise defOf gives the stand-in that says there isn't.
@@ -175,6 +174,13 @@ export function createPlayer(
           if (block.type === 'plugin' && !own && !opts.trusted)
             lockedScenes.push(`${scene.id}/${(block as { use: string }).use}`)
           const def = own ? asBlockDef(own) : defOf(block.type)
+          // A full-bleed block is appended to the scene and not to the stack,
+          // because the stack is what gets zoomed down when its content
+          // overflows - and a canvas meant to fill the frame, scaled with
+          // everything else, leaves a gap at the right and bottom. Which happens
+          // exactly when a sibling block overflows, so the 3D silently stops
+          // filling the frame at the moment nobody is looking at it.
+          ;('bleed' in def ? frame : body).append(wrap)
           const paint = (
             def.mount as (r: HTMLElement, b: typeof block, c: BlockCtx) => (l: number) => void
           )(wrap, block, ctx)
@@ -190,6 +196,9 @@ export function createPlayer(
             if (block.out != null) exit(wrap, local - block.out)
           }
         } catch (err) {
+          // Mounted anyway, so a block that threw on the way in still has its
+          // place in the stack rather than vanishing from the layout.
+          if (!wrap.isConnected) body.append(wrap)
           fail(err)
           return () => {}
         }

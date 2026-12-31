@@ -24,14 +24,69 @@ type Surface = { color: string; rough: number; metal: number; coat: number; glow
 // Browsers allow few WebGL contexts, and a project can have many 3D scenes, so
 // they all share one and copy each finished frame into their own canvas.
 let shared: THREE.WebGLRenderer | undefined
+
+/**
+ * How much bigger than the frame the 3D canvas is drawn.
+ *
+ * 2 everywhere: the gain is confined to the 3D canvas and composited
+ * transforms, which is why it is set on the renderer and not on the page.
+ */
+const SUPERSAMPLE = 2
+
+/**
+ * Whether the GL backend is software, in which case the frame is drawn at 1x.
+ *
+ * Four times the pixels is four times the work, and on SwiftShader - which the
+ * plain chromium driver falls back to, having no GPU flags - that is paid by a
+ * renderer already about ten times slower per frame. Supersampling there buys a
+ * little smoothness for a lot of minutes.
+ */
+let softwareGl = false
+
 function renderer() {
   if (!shared) {
     shared = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
     shared.shadowMap.enabled = true
     shared.shadowMap.type = THREE.PCFSoftShadowMap
     shared.toneMapping = THREE.ACESFilmicToneMapping
+    // Said once, because the difference is about an order of magnitude per 3D
+    // frame and there was no way to tell which one you got: only the nvenc
+    // driver passes GPU flags, so a plain chromium render quietly falls back to
+    // SwiftShader. Quality is the same either way; speed is not.
+    report(shared)
   }
   return shared
+}
+
+/** What the renderer says it is running on, once per session. */
+function report(gl: THREE.WebGLRenderer) {
+  try {
+    const ctx = gl.getContext()
+    const info = ctx.getExtension('WEBGL_debug_renderer_info')
+    const name = info
+      ? String(ctx.getParameter(info.UNMASKED_RENDERER_WEBGL))
+      : String(ctx.getParameter(ctx.RENDERER))
+    const software = /swiftshader|llvmpipe|software/i.test(name)
+    softwareGl = software
+    console.info(
+      `formercial 3D: ${name}${software ? ' — software rendering, about 10x slower per frame' : ''}`,
+    )
+  } catch {
+    // A backend that will not say is not worth failing a render over.
+  }
+}
+
+/**
+ * Let go of the shared renderer and its program cache.
+ *
+ * Nothing in a render calls this - the renderer is wanted for the life of the
+ * page - but the program cache grows for the life of the session, so a host
+ * that mounts and unmounts stages (the editor, the tests) needs a way out.
+ */
+export function disposeRenderer() {
+  shared?.dispose()
+  shared = undefined
+  softwareGl = false
 }
 
 const standard = (color: string, o: THREE.MeshStandardMaterialParameters = {}) =>
@@ -423,7 +478,11 @@ function lightWorld(
   }
   if (world.light === 'studio') {
     const pmrem = new THREE.PMREMGenerator(gl)
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.03).texture
+    // The room is built, baked into the PMREM texture, and finished with: left
+    // alone it is one scene's worth of geometry leaked per studio mount.
+    const room = new RoomEnvironment()
+    scene.environment = pmrem.fromScene(room, 0.03).texture
+    disposeScene(room as unknown as THREE.Scene)
     pmrem.dispose()
     sun.intensity = 1.5
   }
@@ -532,9 +591,26 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
     camera.position.set(...state.camera.position)
     camera.lookAt(...state.camera.target)
     camera.updateProjectionMatrix()
+    // Every renderer setting this scene depends on is set here, on every frame,
+    // and nothing is left from the frame before. One renderer is shared by every
+    // 3D scene in a project and frames are drawn in whatever order the segments
+    // hand out, so a setting written once at mount would be read by scenes that
+    // never asked for it, and a frame would depend on which frame preceded it.
+    // Nothing leaks today - but only because the handful of settings in use
+    // happen to be re-set here. Anything per-scene added later (a composer
+    // target, clipping planes, a shadow-map size) belongs in this block, or the
+    // render stops being a pure function of its time without anything failing.
     gl.setSize(ctx.width, ctx.height, false)
+    // Supersampled here and not page-wide: deviceScaleFactor: 2 costs +156% per
+    // frame and text already gets grayscale antialiasing at 1x, so the 3D canvas
+    // is the only part of the frame that gains from it.
+    gl.setPixelRatio(softwareGl ? 1 : SUPERSAMPLE)
     gl.toneMappingExposure = b.world.exposure
     gl.render(scene, camera)
-    copy.drawImage(gl.domElement, 0, 0)
+    // Drawn down to the frame's own size, which is where the supersampling
+    // actually happens: without the destination size the oversized buffer would
+    // be copied pixel for pixel and the frame would be a crop of the top-left
+    // corner of the scene.
+    copy.drawImage(gl.domElement, 0, 0, canvas.width, canvas.height)
   }
 }

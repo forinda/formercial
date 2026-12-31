@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { parseProject } from '@/core/project/project'
 import { resolveTimeline } from '@/core/project/timeline'
 import { createPlayer, sceneNeeds } from '../player'
-import { disposeScene } from './stage'
+import { disposeRenderer, disposeScene } from './stage'
 
 const spy = (o: THREE.EventDispatcher<{ dispose: object }>) => {
   const fn = vi.fn()
@@ -80,5 +80,32 @@ describe('a player closed while a block is loading', () => {
     await player.loaded()
     expect(late).toHaveBeenCalledOnce()
     mount.mockRestore()
+  })
+})
+
+describe('releasing the shared renderer', () => {
+  test('letting it go is safe before anything has built it', () => {
+    // Nothing in a render calls this: the renderer is wanted for the life of the
+    // page. It exists for a host that mounts and unmounts stages, whose program
+    // cache otherwise grows for the life of the session.
+    expect(() => disposeRenderer()).not.toThrow()
+  })
+
+  test('it can be let go more than once', () => {
+    disposeRenderer()
+    expect(() => disposeRenderer()).not.toThrow()
+  })
+})
+
+describe('the room that lights a studio', () => {
+  test('its geometry is freed once it has been baked', () => {
+    // RoomEnvironment is built, baked into the PMREM texture, and finished
+    // with. Left alone it was one scene's worth of geometry leaked per mount.
+    const room = new THREE.Scene()
+    const geometry = new THREE.BoxGeometry()
+    room.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial()))
+    const freed = spy(geometry)
+    disposeScene(room)
+    expect(freed).toHaveBeenCalledOnce()
   })
 })
