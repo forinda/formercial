@@ -92,9 +92,15 @@ export class ProjectSession {
       return this.update({ status: 'error', error: body.detail ?? `save failed (${res.status})` })
     // Edits made while this save was on its way are still to be saved.
     this.dirty = this.state.project !== sent
+    // And an answer about trust describes the project that was sent, not whatever
+    // is on screen now. If an edit since then added the project's first code, the
+    // server has not seen it and its "trusted" is not about it — taking the grant
+    // would put back the trust `set` just withdrew, and the preview would run it.
+    // Same condition as there, and as the server's.
+    const grantedForOlder = this.dirty && !carriesCode(sent) && carriesCode(this.state.project)
     this.update({
       version: body.version,
-      trusted: body.trusted ?? this.state.trusted,
+      trusted: grantedForOlder ? false : (body.trusted ?? this.state.trusted),
       history: body.history ?? this.state.history,
       status: this.dirty ? 'saving' : 'saved',
       error: undefined,
