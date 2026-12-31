@@ -161,9 +161,13 @@ export const chromiumDriver = ({
 
       for (let f = 0; f < frames; f++) {
         signal?.throwIfAborted()
-        await evaluate(`window.formercial.frame(${f / job.fps})`)
+        // One round trip, not two: drawing the frame and asking what went
+        // wrong were separate evaluates, and at 30 fps for a minute that is
+        // 1800 round trips spent on the asking alone.
+        const errors = await evaluate<Record<string, string>>(
+          `(window.formercial.frame(${f / job.fps}), window.formercial.errors())`,
+        )
         {
-          const errors = await evaluate<Record<string, string>>('window.formercial.errors()')
           const [id, message] = Object.entries(errors)[0] ?? []
           if (id) throw new Error(`scene ${id}: ${message}`)
         }
