@@ -643,3 +643,93 @@ describe('a block that reveals its own contents is not revealed twice', () => {
     expect(Number(first.style.opacity)).toBeLessThan(1)
   })
 })
+
+describe('blocks keep moving after they have arrived', () => {
+  const still = project([
+    {
+      id: 'q',
+      kind: 'blocks',
+      minSeconds: 8,
+      caption: '',
+      blocks: [
+        { type: 'eyebrow', text: 'Chapter one' },
+        { type: 'headline', text: 'One schema.' },
+        { type: 'text', text: 'Two readers.' },
+        { type: 'cards', items: [{ title: 'One' }, { title: 'Two' }] },
+      ],
+    },
+  ])
+  const shot = (host: HTMLElement) =>
+    host.querySelector<HTMLElement>('[data-scene="q"]')!.shadowRoot!.innerHTML
+
+  test('a frame seconds after the reveal is not the frame before it', () => {
+    // The complaint this answers: eight block types had nothing but their entry
+    // fade, so a lesson scene emitted a byte-identical picture for seconds at a
+    // time and read as slides.
+    const { host, player } = mount(still)
+    player.frame(3)
+    const a = shot(host)
+    player.frame(5.5)
+    expect(shot(host), 'the scene is frozen between 3 s and 5.5 s').not.toBe(a)
+  })
+
+  test('and the motion is still a pure function of the time', () => {
+    // Segmented rendering draws frame ranges in parallel, so a frame must not
+    // depend on which frame was drawn before it.
+    const { host, player } = mount(still)
+    player.frame(5.5)
+    const first = shot(host)
+    player.frame(1)
+    player.frame(9)
+    player.frame(5.5)
+    expect(shot(host)).toBe(first)
+  })
+
+  test('a card lands with weight: it passes its place and comes back', () => {
+    const { host, player } = mount(still)
+    // `back` overshoots, so mid-entry the lift is negative — past where the card
+    // comes to rest — which cubic-out never is.
+    const lifts = [0.2, 0.25, 0.3, 0.35].map((t) => {
+      player.frame(t)
+      const card = host
+        .querySelector<HTMLElement>('[data-scene="q"]')!
+        .shadowRoot!.querySelector<HTMLElement>('.card')!
+      return Number(/translateY\(calc\((-?[\d.]+)/.exec(card.style.transform)?.[1] ?? NaN)
+    })
+    expect(
+      lifts.some((y) => y < 0),
+      `lifts were ${lifts.join(', ')}`,
+    ).toBe(true)
+  })
+})
+
+describe('a tree draws itself in', () => {
+  const tree = project([
+    {
+      id: 'tr',
+      kind: 'blocks',
+      minSeconds: 6,
+      caption: '',
+      blocks: [{ type: 'tree', lines: ['src/', '└ index.ts'] }],
+    },
+  ])
+
+  test('each row wipes from the left, then is left alone', () => {
+    const { host, player } = mount(tree)
+    const rows = () => [
+      ...host
+        .querySelector<HTMLElement>('[data-scene="tr"]')!
+        .shadowRoot!.querySelectorAll<HTMLElement>('.tree > div'),
+    ]
+    player.frame(0.2)
+    const [first, second] = rows()
+    // The first row is part-drawn; the second has not started, since it waits
+    // half a second behind.
+    expect(first!.style.clipPath).toMatch(/^inset\(0 [\d.]+% 0 0\)$/)
+    expect(second!.style.clipPath).toBe('inset(0 100% 0 0)')
+    // Once drawn, the clip is removed rather than left at 0 %, so nothing is
+    // clipping the row for the rest of the scene.
+    player.frame(3)
+    expect(rows().map((r) => r.style.clipPath)).toEqual(['', ''])
+  })
+})

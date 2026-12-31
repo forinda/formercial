@@ -1,7 +1,7 @@
 // The built-in blocks. Each one builds its DOM once and returns a draw(local)
 // that sets everything from the scene's local time, so the same time always
 // draws the same frame.
-import { clamp, EASES } from './ease'
+import { clamp, EASES, type Ease } from './ease'
 import type { z } from 'zod'
 import { checkPluginId } from '@/core/plugin-id'
 import { registerBlockSchema } from '@/core/project/project'
@@ -74,13 +74,46 @@ export const defineBlock = <T extends Block['type']>(spec: BlockDef<Of<T>> & { t
 const REVEAL = 0.4
 const DEFAULT_CPS = 34
 
-/** Fade and lift in over REVEAL seconds from `at`. */
-export function reveal(el: HTMLElement, since: number) {
+/** Round for the DOM: enough places to be smooth, few enough to stay readable. */
+const dp = (x: number, places = 3) => Math.round(x * 10 ** places) / 10 ** places
+
+/**
+ * Fade and lift in over REVEAL seconds from `at`.
+ *
+ * `curve` eases the lift only. The fade stays cubic-out whatever it is, because
+ * `back` and `spring` leave 0..1 in the middle and an opacity above 1 is not a
+ * value: the overshoot belongs to the movement, which is what a settle is.
+ */
+export function reveal(el: HTMLElement, since: number, curve: Ease = 'out') {
   const r = clamp(since / REVEAL)
-  const eased = EASES.out(r)
-  el.style.opacity = String(Math.round(eased * 1000) / 1000)
-  el.style.transform =
-    r >= 1 ? '' : `translateY(calc(${Math.round((1 - eased) * 1000) / 1000} * 1.2 * var(--u)))`
+  const fade = EASES.out(r)
+  const move = EASES[curve](r)
+  el.style.opacity = String(dp(fade))
+  el.style.transform = r >= 1 ? '' : `translateY(calc(${dp(1 - move)} * 1.2 * var(--u)))`
+}
+
+/**
+ * A slow, endless sway, so a block that has finished arriving is still alive.
+ *
+ * Eight block types had no motion at all past their entry fade, which in a
+ * typical lesson scene is the whole frame: the renderer emitted a byte-identical
+ * picture for seconds at a time and the result read as slides. This is a pure
+ * function of the scene's own time like everything else here, so frames can
+ * still be drawn in any order, which the segmented renderer depends on.
+ *
+ * It writes to an element that `reveal` never touches — the inner element where
+ * the wrapper is revealed, the wrapper where the children are — because both
+ * set `transform` and the last writer would win.
+ */
+export function drift(el: HTMLElement, since: number, amp: number, period: number) {
+  const y = amp * Math.sin((2 * Math.PI * Math.max(0, since)) / period)
+  el.style.transform = `translateY(calc(${dp(y, 4)} * var(--u)))`
+}
+
+/** The same idea as a scale: a held thing still breathing rather than frozen. */
+export function breathe(el: HTMLElement, since: number, amp: number, period: number) {
+  const k = 1 + amp * Math.sin((2 * Math.PI * Math.max(0, since)) / period)
+  el.style.transform = `scale(${dp(k, 4)})`
 }
 
 /**
@@ -811,7 +844,11 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
 .eyebrow { font-family: var(--mono); font-size: calc(1.25 * var(--u)); letter-spacing: .14em; text-transform: uppercase; color: var(--accent) }
 `,
     needs: (b) => (b.at ?? 0) + REVEAL,
-    mount: (root, b) => (root.append(el('div', 'eyebrow', esc(b.text))), () => {}),
+    mount(root, b) {
+      const line = el('div', 'eyebrow', esc(b.text))
+      root.append(line)
+      return (local) => drift(line, local - (b.at ?? 0), 0.05, 9)
+    },
   }),
   headline: defineBlock({
     type: 'headline',
@@ -826,14 +863,21 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
       const i = accent ? text.lastIndexOf(accent) : -1
       const html =
         i < 0 ? text : `${text.slice(0, i)}<em>${accent}</em>${text.slice(i + accent.length)}`
-      root.append(el('h2', 'headline', html))
-      return () => {}
+      const h = el('h2', 'headline', html)
+      root.append(h)
+      // The headline sways furthest and the text least, so the two read as
+      // parallax rather than as one slab moving.
+      return (local) => drift(h, local - (b.at ?? 0), 0.1, 7)
     },
   }),
   text: defineBlock({
     type: 'text',
     needs: (b) => (b.at ?? 0) + REVEAL,
-    mount: (root, b) => (root.append(el('p', 'text', esc(b.text))), () => {}),
+    mount(root, b) {
+      const para = el('p', 'text', esc(b.text))
+      root.append(para)
+      return (local) => drift(para, local - (b.at ?? 0), 0.06, 11)
+    },
   }),
   code: defineBlock({
     type: 'code',
@@ -1341,7 +1385,16 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
       const fit = fitOnce(box)
       return (local) => {
         fit()
-        lines.forEach((row, i) => reveal(row, local - (b.at ?? 0) - i * 0.5))
+        lines.forEach((row, i) => {
+          const since = local - (b.at ?? 0) - i * 0.5
+          reveal(row, since)
+          // Drawn in rather than just faded in: the line wipes from the left, so
+          // the connector arrives before the name it points at. The connector is
+          // part of the text the author wrote ("└ index.ts"), so this draws
+          // their characters rather than inventing guides of its own.
+          const w = EASES.out(clamp(since / REVEAL))
+          row.style.clipPath = w >= 1 ? '' : `inset(0 ${dp((1 - w) * 100, 2)}% 0 0)`
+        })
       }
     },
   }),
@@ -1377,7 +1430,8 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
         return card
       })
       root.append(box)
-      return (local) => cards.forEach((card, i) => reveal(card, local - (b.at ?? 0) - i * 0.3))
+      return (local) =>
+        cards.forEach((card, i) => reveal(card, local - (b.at ?? 0) - i * 0.3, 'back'))
     },
   }),
   chips: defineBlock({
@@ -1392,7 +1446,8 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
         return chip
       })
       root.append(box)
-      return (local) => chips.forEach((chip, i) => reveal(chip, local - (b.at ?? 0) - i * 0.3))
+      return (local) =>
+        chips.forEach((chip, i) => reveal(chip, local - (b.at ?? 0) - i * 0.3, 'back'))
     },
   }),
   icon: defineBlock({
@@ -1414,7 +1469,13 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
         return fig
       })
       root.append(box)
-      return (local) => items.forEach((fig, i) => reveal(fig, local - (b.at ?? 0) - i * 0.3))
+      return (local) => {
+        const since = local - (b.at ?? 0)
+        items.forEach((fig, i) => reveal(fig, since - i * 0.3, 'back'))
+        // The breath goes on the box, not the figures: those carry reveal's own
+        // transform, and a second writer would simply replace it.
+        breathe(box, since, 0.012, 5)
+      }
     },
   }),
   gif: defineBlock({
@@ -1596,7 +1657,7 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
       const fit = fitOnce(word)
       return (local) => {
         fit()
-        parts.forEach((p, i) => reveal(p, local - (b.at ?? 0) - i * 0.8))
+        parts.forEach((p, i) => reveal(p, local - (b.at ?? 0) - i * 0.8, 'back'))
       }
     },
   }),
