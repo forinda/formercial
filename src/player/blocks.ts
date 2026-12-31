@@ -1460,6 +1460,10 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
         if (tip) {
           const { x, y } = tip as { x: number; y: number }
           pen.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`)
+        } else {
+          // Hiding it is not enough: left in place, the pen still carries where it
+          // was last seen, so this moment's drawing depends on the one before it.
+          pen.removeAttribute('transform')
         }
       }
     },
