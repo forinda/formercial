@@ -91,7 +91,9 @@ describe('mcp tools', () => {
         .sort(),
     ).toEqual([
       'actor_schema',
+      'add_block',
       'add_icon',
+      'add_scene',
       'block_schema',
       'check_project',
       'create_project',
@@ -104,13 +106,19 @@ describe('mcp tools', () => {
       'list_presets',
       'list_projects',
       'list_transitions',
+      'move_block',
+      'move_scene',
       'preview_frame',
       'project_schema',
+      'remove_block',
+      'remove_scene',
       'render_project',
       'resolve_timeline',
       'restore_revision',
       'search_icons',
+      'update_block',
       'update_project',
+      'update_scene',
       'voice_project',
     ])
   })
@@ -198,6 +206,163 @@ describe('mcp tools', () => {
     expect(vector.json.schema.properties.from).toBeDefined()
     const transitions = await call('list_transitions')
     expect(transitions.json).toContain('fade')
+  })
+
+  test('a scene is added, moved and taken out without re-sending the project', async () => {
+    const { call } = await boot()
+    const { json: made } = await call('create_project', { name: 'Edits' })
+    const slug = made.slug
+    const first = await call('get_project', { slug })
+    const before = first.json.project.scenes.length
+
+    const added = await call('add_scene', {
+      slug,
+      baseVersion: first.json.version,
+      sceneBody: {
+        id: 'extra',
+        kind: 'blocks',
+        caption: 'An extra scene',
+        blocks: [{ type: 'headline', text: 'Extra' }],
+      },
+    })
+    expect(added.isError).toBe(false)
+
+    const withScene = await call('get_project', { slug })
+    expect(withScene.json.project.scenes).toHaveLength(before + 1)
+    expect(withScene.json.project.scenes.at(-1).id).toBe('extra')
+
+    const moved = await call('move_scene', {
+      slug,
+      baseVersion: withScene.json.version,
+      scene: 'extra',
+      to: 0,
+    })
+    expect(moved.isError).toBe(false)
+    const reordered = await call('get_project', { slug })
+    expect(reordered.json.project.scenes[0].id).toBe('extra')
+
+    const gone = await call('remove_scene', {
+      slug,
+      baseVersion: reordered.json.version,
+      scene: 'extra',
+    })
+    expect(gone.isError).toBe(false)
+    const after = await call('get_project', { slug })
+    expect(after.json.project.scenes).toHaveLength(before)
+  })
+
+  test('a block is patched in place, leaving the rest of the scene alone', async () => {
+    const { call } = await boot()
+    const { json: made } = await call('create_project', { name: 'Blocks' })
+    const slug = made.slug
+    const read = await call('get_project', { slug })
+    const scene = read.json.project.scenes[0]
+    const blocks = scene.blocks.length
+
+    const patched = await call('update_block', {
+      slug,
+      baseVersion: read.json.version,
+      scene: scene.id,
+      index: 0,
+      patch: { out: 2.5 },
+    })
+    expect(patched.isError).toBe(false)
+    const after = await call('get_project', { slug })
+    const now = after.json.project.scenes[0]
+    expect(now.blocks).toHaveLength(blocks)
+    // The patch changed one field and nothing else: the block keeps its type
+    // and whatever else it carried.
+    expect(now.blocks[0].out).toBe(2.5)
+    expect(now.blocks[0].type).toBe(scene.blocks[0].type)
+    expect(now.caption).toBe(scene.caption)
+  })
+
+  test('an edit that would break the project is refused, and nothing is written', async () => {
+    const { call } = await boot()
+    const { json: made } = await call('create_project', { name: 'Refused' })
+    const slug = made.slug
+    const read = await call('get_project', { slug })
+    const scene = read.json.project.scenes[0]
+
+    const refused = await call('update_scene', {
+      slug,
+      baseVersion: read.json.version,
+      scene: scene.id,
+      patch: { transition: 'teleport' },
+    })
+    expect(refused.isError).toBe(true)
+
+    const after = await call('get_project', { slug })
+    expect(after.json.version).toBe(read.json.version)
+    expect(after.json.project.scenes[0].transition).toBe(scene.transition)
+  })
+
+  test('and so is one a schema cannot see: a stage nobody could draw', async () => {
+    const { call } = await boot()
+    const { json: made } = await call('create_project', { name: 'Stage' })
+    const slug = made.slug
+    const read = await call('get_project', { slug })
+    const scene = read.json.project.scenes[0]
+
+    // Valid against the block's schema, and still not drawable: the vector
+    // follows an actor the stage does not have.
+    const refused = await call('add_block', {
+      slug,
+      baseVersion: read.json.version,
+      scene: scene.id,
+      block: {
+        type: 'stage3d',
+        actors: [
+          { kind: 'box', id: 'crate', size: [1, 1, 1] },
+          { kind: 'vector', id: 'arrow', from: 'ghost' },
+        ],
+      },
+    })
+    expect(refused.isError).toBe(true)
+    expect(refused.text).toContain('ghost')
+
+    const after = await call('get_project', { slug })
+    expect(after.json.version).toBe(read.json.version)
+  })
+
+  test('a stale version is refused, so two writers cannot overwrite each other', async () => {
+    const { call } = await boot()
+    const { json: made } = await call('create_project', { name: 'Race' })
+    const slug = made.slug
+    const read = await call('get_project', { slug })
+    const scene = read.json.project.scenes[0]
+
+    const first = await call('update_scene', {
+      slug,
+      baseVersion: read.json.version,
+      scene: scene.id,
+      patch: { caption: 'First' },
+    })
+    expect(first.isError).toBe(false)
+
+    // The second writer still holds the version from before the first edit.
+    const second = await call('update_scene', {
+      slug,
+      baseVersion: read.json.version,
+      scene: scene.id,
+      patch: { caption: 'Second' },
+    })
+    expect(second.isError).toBe(true)
+    const after = await call('get_project', { slug })
+    expect(after.json.project.scenes[0].caption).toBe('First')
+  })
+
+  test('a scene nobody has is answered with the scenes there are', async () => {
+    const { call } = await boot()
+    const { json: made } = await call('create_project', { name: 'Missing' })
+    const read = await call('get_project', { slug: made.slug })
+    const missed = await call('remove_scene', {
+      slug: made.slug,
+      baseVersion: read.json.version,
+      scene: 'nope',
+    })
+    expect(missed.isError).toBe(true)
+    expect(missed.text).toContain('nope')
   })
 
   test('every tool describes its arguments', async () => {

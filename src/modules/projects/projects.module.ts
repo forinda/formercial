@@ -11,6 +11,7 @@ import { HistoryController } from './controllers/history.controller'
 import { PresetsController } from './controllers/presets.controller'
 import { ProjectsController } from './controllers/projects.controller'
 import { RendersController } from './controllers/renders.controller'
+import { EditController } from './controllers/edit.controller'
 import { SchemaController } from './controllers/schema.controller'
 import { TypesController } from './controllers/types.controller'
 import { VoiceController } from './controllers/voice.controller'
@@ -40,6 +41,7 @@ export const ProjectsModule = defineModule({
         { path: '/project-schema', controller: SchemaController },
         { path: '/check-project', controller: CheckController },
         { path: '/types', controller: TypesController },
+        { path: '/projects', controller: EditController },
       ]
     },
   }),

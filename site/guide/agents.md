@@ -56,6 +56,8 @@ This runs the built app, building it first if there's no `dist/`. **Run `pnpm bu
 | `create_project` | A new commercial: `name`, and optionally a `preset` |
 | `get_project` | Its `project.json`, the `version` to send back, its voice clips, and whether it's `trusted` |
 | `update_project` | Replace `project.json`: `project` and `baseVersion` |
+| `add_scene` / `update_scene` / `remove_scene` / `move_scene` | One scene at a time, by id |
+| `add_block` / `update_block` / `remove_block` / `move_block` | One block at a time, by scene id and its place in the scene |
 | `voice_project` | Generate missing or changed lines. They're sent to Microsoft's speech service. |
 | `list_drivers` | Render drivers, and what each one needs |
 | `list_history` | The steps a project has been through |
@@ -66,7 +68,9 @@ This runs the built app, building it first if there's no `dist/`. **Run `pnpm bu
 A typical run:
 
 1. `list_presets`, then `create_project` with one.
-2. `get_project`, change the text and code, then `check_project` to see it would be accepted, then `update_project` with the `version` you read. If someone else changed it first, the update is refused and returns the `current` version: read again and redo the edit.
+2. `get_project`, then change it. To touch one scene or one block, use the targeted edits rather than `update_project`: re-emitting every scene to change a caption is a fresh chance to corrupt an untouched one, and it loses to anyone else who saved meanwhile. `update_project` is still the right tool for writing a whole project from an outline. Either way send the `version` you read; if someone else changed it first the write is refused and returns the `current` version, so read again and redo the edit.
+
+   `update_scene` and `update_block` are patches: only the fields you send change. Every edit checks the **whole** project before saving, so a scene that is valid on its own but names a transition this build does not have, or a stage overlay following an actor nobody placed, is refused and nothing is written.
 3. `preview_frame` to look at what you wrote. Every frame is a pure function of its time, so one moment is drawn on its own — three frames of a six-minute lesson take about three seconds, against minutes for a render. The PNGs are written into the project's `previews/` folder and the call says where. Anything the page reported comes back with them, so a scene that cannot load a picture says so rather than arriving as a blank frame.
 4. `resolve_timeline` if the length matters to whoever asked — it answers in a call rather than in a render.
 5. `render_project`, then poll `get_renders` until the job is `done`. Rendering takes about 2–3 times the length of the spot.
