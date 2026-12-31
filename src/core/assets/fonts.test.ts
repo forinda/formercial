@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import { parseFontFaces } from './font-links'
-import { fetchGoogleFont, fontFaceCss } from './fonts'
 import { DEFAULT_THEME } from '@/core/project/project'
+import { fetchGoogleFont, fontFaceCss, registerFontFace } from './fonts'
 
 const CSS2 = `/* cyrillic */
 @font-face {
@@ -117,4 +117,45 @@ describe('parseFontFaces', () => {
     const css = `@font-face { font-family: V; font-weight: 300 700; src: url(v.woff2); }`
     expect(parseFontFaces(css, base).map((f) => f.weight)).toEqual([400, 500, 600, 700])
   })
+})
+
+describe('a font a plugin brings', () => {
+  test("it reaches the page through the same hoist as the project's own", () => {
+    registerFontFace({ family: 'Plugin Sans', weight: 500, url: '/assets/plugin-sans.woff2' })
+    const css = fontFaceCss(DEFAULT_THEME, (p) => `/f/${p}`)
+    expect(css).toContain("font-family: 'Plugin Sans'")
+    expect(css).toContain('font-weight: 500')
+    expect(css).toContain("url('/assets/plugin-sans.woff2')")
+    // Same rules as the project's own fonts, since both are written to the page
+    // style: an @font-face cannot live in the scene's shadow root.
+    expect(css).toContain('font-display: block')
+  })
+
+  test('a url that could break out of the rule is refused', () => {
+    for (const url of [
+      "/a.woff2') format('woff2'); } body { display: none } @font-face { src: url('x",
+      'javascript:alert(1)',
+      'http://example.com/a.woff2',
+      '/a.woff2?x=1',
+    ])
+      expect(() => registerFontFace({ family: 'X', weight: 400, url }), url).toThrow(
+        'not a usable font url',
+      )
+  })
+
+  test('a family or weight the stylesheet could not take is refused', () => {
+    expect(() => registerFontFace({ family: "X'; }", weight: 400, url: '/a.woff2' })).toThrow(
+      'not a usable font family',
+    )
+    expect(() => registerFontFace({ family: 'X', weight: 1.5, url: '/a.woff2' })).toThrow(
+      'whole number',
+    )
+  })
+})
+
+test('a plugin font is written even where a stored one cannot be', () => {
+  // The player has no fileUrl when nothing is stored, and a plugin font needs
+  // nothing resolved — it would otherwise be dropped with the project's own.
+  registerFontFace({ family: 'Edge Case', weight: 400, url: '/assets/edge.woff2' })
+  expect(fontFaceCss(DEFAULT_THEME)).toContain("font-family: 'Edge Case'")
 })

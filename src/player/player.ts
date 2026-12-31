@@ -85,7 +85,7 @@ export function createPlayer(
   ].join('; ')
   const style = document.createElement('style')
   // @font-face can't live in a shadow root, so the project's fonts go here.
-  style.textContent = STAGE_CSS + (opts.fileUrl ? fontFaceCss(project.theme, opts.fileUrl) : '')
+  style.textContent = STAGE_CSS + fontFaceCss(project.theme, opts.fileUrl)
   host.append(style, stage)
   // Over the scenes, for the edges of a breaking transition.
   const edges = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
