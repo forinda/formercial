@@ -5,7 +5,7 @@
 // with the camera, catching a reflection off its own bevel.
 import * as THREE from 'three'
 import { SVGLoader, type SVGResult } from 'three/addons/loaders/SVGLoader.js'
-import { LOGO_LIMITS } from '@/core/project/project'
+import { LOGO_EXTRUDE, LOGO_LIMITS } from '@/core/project/project'
 
 export interface LogoSpec {
   height: number
@@ -42,7 +42,7 @@ export const textProblem = (svg: string): string | undefined =>
  */
 export const LIMITS = LOGO_LIMITS
 /** How finely a curve is cut, both when counting the cost and when extruding. */
-export const CURVE_SEGMENTS = 12
+export const CURVE_SEGMENTS = LOGO_EXTRUDE.curveSegments
 
 /** The file is too big to be a logo, or is not a logo at all. */
 export function sizeProblem(svg: string): string | undefined {
@@ -199,7 +199,8 @@ export function buildLogo(
       bevelEnabled: a.bevel > 0,
       bevelThickness: bevel,
       bevelSize: bevel,
-      bevelSegments: 3,
+      bevelSegments: LOGO_EXTRUDE.bevelSegments,
+      steps: LOGO_EXTRUDE.steps,
       curveSegments: CURVE_SEGMENTS,
     })
     const mesh = new THREE.Mesh(geometry, a.original ? material.clone() : material)

@@ -1286,12 +1286,24 @@ export const LATHE_MAX_SAMPLES = 512
  * budget is a number that stops nothing. A point becomes a vertex on the front
  * face, one on the back, and the wall and bevel rings between them.
  */
-export const LOGO_LIMITS = { bytes: 2_000_000, shapes: 400, points: 20_000 } as const
-const VERTICES_PER_POINT = 10
+export const LOGO_LIMITS = { bytes: 2_000_000, shapes: 400, points: 4_000 } as const
+/** How the extruder is set up, shared so the charge cannot drift from it. */
+export const LOGO_EXTRUDE = { curveSegments: 12, bevelSegments: 3, steps: 1 } as const
+/**
+ * Positions one outline point turns into.
+ *
+ * An extruded geometry is not indexed, so every triangle carries its own three
+ * positions: two triangles per point per ring, and the rings are the depth
+ * step plus a bevel ring at each end, plus the two faces. A test builds a logo
+ * and checks the real count against this, because a budget worked out from a
+ * guess is a budget that stops nothing.
+ */
+const VERTICES_PER_POINT = 6 * (LOGO_EXTRUDE.steps + 2 * LOGO_EXTRUDE.bevelSegments) + 6
 /** Textures and canvases cost memory too, so they count as this many vertices. */
 const LABEL_COST = 20_000
 const STAGE_COST = 50_000
-function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
+/** What one actor is charged against the stage budget, in rough vertices. */
+export function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
   if (a.kind === 'lathe') {
     const label = a.label ? LABEL_COST : 0
     return Math.min(a.profile.length * 12, LATHE_MAX_SAMPLES) * 129 + label
