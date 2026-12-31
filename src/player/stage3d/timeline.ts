@@ -241,9 +241,18 @@ export function stageProblems(
       if (!ids.has(r.actor)) problems.push(`no actor called "${r.actor}"`)
   // An overlay watching nothing draws nothing, which looks like a scene that
   // forgot to include it rather than like a name spelled wrong.
-  for (const actor of b.actors)
-    if ((actor.kind === 'vector' || actor.kind === 'trail') && !ids.has(actor.from))
-      problems.push(`"${actor.id}" follows "${actor.from}", which is not an actor`)
+  const WATCHERS = ['vector', 'trail', 'measure', 'angle', 'plot'] as const
+  for (const actor of b.actors) {
+    if (!(WATCHERS as readonly string[]).includes(actor.kind)) continue
+    const watched = [
+      'from' in actor ? actor.from : undefined,
+      'to' in actor ? actor.to : undefined,
+      'at' in actor && typeof actor.at === 'string' ? actor.at : undefined,
+    ]
+    for (const name of watched)
+      if (name !== undefined && !ids.has(name))
+        problems.push(`"${actor.id}" follows "${name}", which is not an actor`)
+  }
   return problems
 }
 

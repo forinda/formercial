@@ -404,6 +404,94 @@ const BUILT_IN_ACTORS = z.discriminatedUnion('kind', [
     fade: z.boolean().default(true),
   }),
   /**
+   * A dimension line between two actors, with the distance written on it.
+   *
+   * The number is read off the timeline every frame rather than typed into
+   * the scene, so a gap that changes is a measurement and not a caption that
+   * was true once.
+   */
+  z.strictObject({
+    ...actorBase,
+    kind: z.literal('measure'),
+    /** The two actors it spans. */
+    from: z.string().min(1),
+    to: z.string().min(1),
+    /** Written after the number: `m`, `km`, `px`, whatever the scene means by a unit. */
+    unit: z.string().max(12).default(''),
+    /** Decimal places on the number. */
+    digits: z.number().int().min(0).max(3).default(1),
+    /** How far the line sits off the two actors, so it does not run through them. */
+    lift: z.number().min(-20).max(20).default(0),
+    color: hex.default('#e8eef6'),
+    width: positive.max(5).default(0.04),
+    /** The number can be left off, leaving a plain dimension line. */
+    label: z.boolean().default(true),
+  }),
+  /**
+   * The angle at one actor between two others, drawn as an arc with its degrees.
+   *
+   * An incline, a launch, a turn: the quantity the lesson is about is the
+   * angle, and it is the one thing a scene of boxes cannot show by itself.
+   */
+  z.strictObject({
+    ...actorBase,
+    kind: z.literal('angle'),
+    /** The corner. */
+    at: z.string().min(1),
+    /** The two actors the arms point at. */
+    from: z.string().min(1),
+    to: z.string().min(1),
+    /** How far out from the corner the arc is drawn. */
+    radius: positive.max(50).default(1),
+    color: hex.default('#f2a33a'),
+    width: positive.max(5).default(0.04),
+    label: z.boolean().default(true),
+  }),
+  /**
+   * The axes and the ground grid: where the origin is and how big a unit is.
+   *
+   * A scene of floating shapes has no scale until something says what one
+   * unit looks like.
+   */
+  z.strictObject({
+    ...actorBase,
+    kind: z.literal('axes'),
+    /** How far each axis runs from the origin. */
+    size: positive.max(200).default(5),
+    /** Squares of the grid per unit of length; 0 leaves the grid off. */
+    grid: z.number().min(0).max(10).default(1),
+    /** Marks along each axis, every unit. */
+    ticks: z.boolean().default(true),
+    color: hex.default('#8aa0b8'),
+  }),
+  /**
+   * A graph of one actor's motion, drawn beside it as it happens.
+   *
+   * The plot is the second half of a physics explanation: the ball rises and
+   * falls, and the curve beside it says that is a parabola. It is sampled
+   * from the timeline from the start of the scene to now, so it draws itself
+   * as the motion runs and is the same curve whatever order the frames are
+   * drawn in.
+   */
+  z.strictObject({
+    ...actorBase,
+    kind: z.literal('plot'),
+    /** The actor it plots. */
+    from: z.string().min(1),
+    /** `height` is its y, `speed` is how fast it is going, `travel` is how far it has come. */
+    quantity: z.enum(['height', 'speed', 'travel']).default('height'),
+    /** The board's width and height in world units. */
+    size: z.tuple([positive.max(40), positive.max(40)]).default([4, 2.6]),
+    /** Seconds of the scene along the bottom. */
+    seconds: positive.max(120).default(4),
+    /** The top of the scale. Left out, it grows to fit what has been plotted. */
+    top: positive.max(1000).optional(),
+    /** How many points are sampled across the width. */
+    points: z.number().int().min(8).max(400).default(120),
+    color: hex.default('#7fd1b9'),
+    label: z.string().max(40).default(''),
+  }),
+  /**
    * A logo from an SVG in the project, given thickness.
    *
    * The flat text layer already draws a logo well when it is on the screen;
@@ -1312,6 +1400,8 @@ export const LOGO_EXTRUDE = { curveSegments: 12, bevelSegments: 3, steps: 1 } as
  * guess is a budget that stops nothing.
  */
 const VERTICES_PER_POINT = 6 * (LOGO_EXTRUDE.steps + 2 * LOGO_EXTRUDE.bevelSegments) + 6
+/** Beads along an angle's arc, shared with the builder so the charge matches. */
+export const ARC_POINTS = 24
 /** Textures and canvases cost memory too, so they count as this many vertices. */
 const LABEL_COST = 20_000
 const STAGE_COST = 50_000
@@ -1336,6 +1426,10 @@ export function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
   // every point of it reads the whole stage again, every frame. Charged
   // steeply for that reason — a handful of long trails is a slideshow.
   if (a.kind === 'trail') return a.points * 2_000
+  if (a.kind === 'measure') return 2_000
+  if (a.kind === 'angle') return ARC_POINTS * 400
+  if (a.kind === 'axes') return 1_000 + a.grid * a.size * 400
+  if (a.kind === 'plot') return 4_000
   if (a.kind === 'person') return 10_000
   if (a.kind === 'building') return 5_000 + (a.label ? LABEL_COST : 0)
   if (a.kind === 'car') return 5_000

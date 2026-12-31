@@ -16,6 +16,8 @@ import { buildFlow } from './flow'
 import { buildGraph } from './graph'
 import { buildLogo } from './logo'
 import { buildTrail, buildVector } from './overlay'
+import { buildAngle, buildAxes, buildMeasure } from './measure'
+import { buildPlot } from './plot'
 import { textTexture as texture } from './text'
 import { isDecoderUrl, modelMayLoad } from './model-url'
 import { CLIPS, makePerson } from './person'
@@ -586,6 +588,10 @@ forKind('road', (a) => buildRoad(a))
 forKind('flow', (a) => buildFlow(a))
 forKind('graph', (a, ctx) => buildGraph(a, ctx.theme.fonts.body, ctx.theme.colors.fg))
 forKind('vector', (a) => buildVector(a))
+forKind('measure', (a, ctx) => buildMeasure(a, ctx.theme.fonts.body))
+forKind('angle', (a, ctx) => buildAngle(a, ctx.theme.fonts.body))
+forKind('axes', (a, ctx) => buildAxes(a, ctx.theme.fonts.body))
+forKind('plot', (a, ctx) => buildPlot(a, ctx.theme.fonts.body, ctx.theme.colors.fg))
 forKind('trail', (a) => buildTrail(a))
 forKind('building', (a, ctx) => buildBuilding(a, ctx.theme.fonts.display))
 forKind('car', (a) => buildCar(a.color))

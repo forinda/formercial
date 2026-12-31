@@ -61,6 +61,10 @@ Write `"camera": "continue"` and the scene starts with the camera exactly where 
 | `logo` | An `.svg` in `media/`, given thickness | `path`, `height`, `depth`, `bevel`, `original`, plus a surface |
 | `vector` | An arrow showing another actor's motion | `from`, `quantity`, `scale`, `max`, `color`, `width`, `lift` |
 | `trail` | The path another actor has taken | `from`, `seconds`, `points`, `color`, `width`, `fade` |
+| `measure` | A dimension line between two actors, with the distance on it | `from`, `to`, `unit`, `digits`, `lift`, `color`, `width`, `label` |
+| `angle` | The angle at one actor between two others, as an arc in degrees | `at`, `from`, `to`, `radius`, `color`, `width`, `label` |
+| `axes` | The axes, the ground grid and a tick per unit | `size`, `grid`, `ticks`, `color` |
+| `plot` | A graph of an actor's motion, drawn as it happens | `from`, `quantity`, `size`, `seconds`, `top`, `points`, `color`, `label` |
 
 A surface is `color`, `rough`, `metal`, `coat` for a glossy top coat, and `glow`. Every actor also has an `id`, `position`, `rotate`, `tilt` and `roll` in degrees, `scale` and `hidden`.
 
@@ -166,6 +170,44 @@ A `trail` is a line of beads thinning towards the oldest end — thinning, becau
 Neither keeps anything between frames: the arrow reads the timeline either side of the moment and the trail reads it at times behind the moment, so both are the same whatever order the frames are drawn in. That is also why `points` costs: each one is a sample of the whole stage.
 
 An overlay that names an actor which isn't there is reported by `check` rather than quietly drawing nothing.
+
+### Measuring what is happening
+
+An arrow and a trail say *that* something moved. The rest of the kit says how
+far, at what angle, from where, and what shape the motion has:
+
+```json
+{ "kind": "axes", "id": "ax", "size": 5, "grid": 1 }
+{ "kind": "measure", "id": "gap", "from": "ball", "to": "post", "unit": "m", "lift": 1.2 }
+{ "kind": "angle", "id": "slope", "at": "ball", "from": "post", "to": "ramp", "radius": 1.2 }
+{ "kind": "plot", "id": "h", "from": "ball", "quantity": "height", "seconds": 4, "position": [0, 3.6, -5] }
+```
+
+A `measure` spans two actors with a bar and writes the distance between them
+on it, in whatever `unit` the scene means by one — the number is read off the
+timeline every frame, so a gap that changes is a measurement and not a caption
+that was true once. `lift` raises the line clear of the two actors, `digits`
+sets the decimal places, and `label: false` leaves a plain dimension line.
+
+An `angle` draws the arc at `at` between the directions to `from` and `to`,
+with its degrees beside it: the incline, the launch, the turn. Two actors in
+the same place have no direction between them, so the arc simply isn't drawn
+rather than filling the frame with `NaN`.
+
+An `axes` says how big a unit is — three arms with their letters, a tick every
+unit, and a ground grid of `grid` squares per unit (`0` for none). It is built
+once; where the origin is does not depend on the clock.
+
+A `plot` is the second half of a physics explanation: the ball rises and
+falls, and the curve beside it says that is a parabola. It samples `quantity`
+(`height`, `speed` or `travel`) from the start of the scene up to the moment
+being drawn, so it draws itself as the motion runs. `seconds` is the width of
+the time axis, `top` fixes the scale, and without `top` the scale grows in
+round steps to fit the curve — in steps, because a scale that slides every
+frame makes a still curve look like it is breathing.
+
+All four read the stage the same way the arrow and the trail do, and keep
+nothing between frames.
 
 ### A logo with thickness
 

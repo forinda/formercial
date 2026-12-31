@@ -26,3 +26,32 @@ export function textTexture(
   t.anisotropy = 8
   return t
 }
+
+/**
+ * A canvas that can be drawn again: a label whose words change with the clock.
+ *
+ * The same texture and the same canvas every frame, redrawn in place, because
+ * a new texture per frame is a new upload to the GPU per frame. What is drawn
+ * must still be a function of the time it is drawn for and nothing else.
+ */
+export function liveTexture(
+  w: number,
+  h: number,
+): { texture: THREE.CanvasTexture; draw(paint: (c: CanvasRenderingContext2D) => void): void } {
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const c = canvas.getContext('2d')
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 8
+  return {
+    texture,
+    draw(paint) {
+      if (!c) return
+      c.clearRect(0, 0, w, h)
+      paint(c)
+      texture.needsUpdate = true
+    },
+  }
+}
