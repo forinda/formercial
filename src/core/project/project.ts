@@ -819,6 +819,52 @@ function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
   return 2_000
 }
 
+/**
+ * Names that ship with formercial, so `formercial/code` can be read as the `code`
+ * the schema knows. Read from the built-in unions rather than listed again.
+ */
+let firstPartyNames: Set<string> | undefined
+const builtInNames = (): Set<string> => {
+  if (firstPartyNames) return firstPartyNames
+  const names = new Set<string>(TRANSITIONS)
+  for (const options of [BUILT_IN_BLOCKS.options, BUILT_IN_ACTORS.options])
+    for (const variant of options) {
+      const key = 'type' in variant.shape ? 'type' : 'kind'
+      const literal = (variant.shape as Record<string, { value?: unknown }>)[key]?.value
+      if (typeof literal === 'string') names.add(literal)
+    }
+  firstPartyNames = names
+  return names
+}
+
+/**
+ * Reads `formercial/code` as `code`.
+ *
+ * A plugin's names are scoped, and `formercial/` is reserved, so someone writing
+ * a project alongside a plugin's blocks will reasonably write the first-party
+ * ones the same way. Both spellings mean the same block and always will.
+ *
+ * Only a name the build actually knows is unwrapped: `formercial/invented` stays
+ * as it is and is refused by the union, rather than being quietly turned into
+ * something that does not exist either.
+ */
+function unwrapFirstParty(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(unwrapFirstParty)
+  if (!value || typeof value !== 'object') return value
+  // Built once, not per object: a stage3d scene walks hundreds of them.
+  const known = builtInNames()
+  const out: Record<string, unknown> = {}
+  for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+    const alias =
+      (key === 'type' || key === 'kind' || key === 'transition') &&
+      typeof v === 'string' &&
+      v.startsWith('formercial/') &&
+      known.has(v.slice('formercial/'.length))
+    out[key] = alias ? (v as string).slice('formercial/'.length) : unwrapFirstParty(v)
+  }
+  return out
+}
+
 export const ProjectSchema = z
   .object({
     version: z.literal(1),
@@ -882,7 +928,7 @@ export class ProjectError extends Error {
 }
 
 export function parseProject(json: unknown): Project {
-  const result = ProjectSchema.safeParse(json)
+  const result = ProjectSchema.safeParse(unwrapFirstParty(json))
   if (!result.success) throw new ProjectError(result.error.issues)
   return result.data
 }
