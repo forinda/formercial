@@ -40,7 +40,7 @@ import {
   DoodleStrokesSchema,
   PluginPropsSchema,
   Stage3dActorsSchema,
-  Stage3dCameraSchema,
+  Stage3dCameraFieldSchema,
   Stage3dTimelineSchema,
   Stage3dWorldSchema,
   DoodleTallSchema,
@@ -946,7 +946,7 @@ function BlockForm({
             id={`${id}-camera`}
             label='Camera: view, position, target, size — or "continue" to start where the last 3D scene ended'
             value={block.camera}
-            schema={Stage3dCameraSchema}
+            schema={Stage3dCameraFieldSchema}
             onChange={(camera) => set({ camera })}
           />
           <JsonField

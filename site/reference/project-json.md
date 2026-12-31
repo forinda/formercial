@@ -80,7 +80,7 @@ Every scene has:
 | `caption` | string | required | On screen and in the `.srt`. |
 | `spoken` | string | the caption | What the voice says. Whitespace only makes a silent scene. |
 | `minSeconds` | number | `4` | The shortest the scene may be. |
-| `transition` | `"fade"`, `"cut"`, `"slide"`, `"wipe"`, `"zoom"`, `"iris"`, `"flip"` or `"blinds"` | `"fade"` | Into this scene. |
+| `transition` | `"fade"`, `"cut"`, `"slide"`, `"wipe"`, `"zoom"`, `"iris"`, `"flip"` or `"blinds"` | `"fade"` | Into this scene. `"break"`, `"shatter"` and `"crumble"` were removed; a project that names one is read as `"fade"`. |
 | `transitionSeconds` | number, up to 5 | a length that suits the kind | How long the transition takes. It's part of this scene's time. |
 | `voice` | `"tts"` or `"recording"` | `"tts"` | `"recording"` uses `voice/<id>.rec.webm` when it exists. A recording's dead air at each end is left out of the scene's length, and its level is brought to the same place as a generated clip's. |
 | `gain` | number, -12 to 12 | `0` | This scene's voice, louder or quieter, in dB, on top of that levelling. |

@@ -493,6 +493,14 @@ export const Stage3dCameraSchema = z.strictObject({
   /** How much closer to get in 9:16, where keeping the full width leaves subjects small. */
   tallZoom: positive.default(1),
 })
+/**
+ * The camera field as a project writes it: a pose, or `"continue"`.
+ *
+ * Exported as one schema because the editor validates the field against it too,
+ * and a field whose label offers `"continue"` while its schema refuses it is a
+ * dead end the author only finds by typing it.
+ */
+export const Stage3dCameraFieldSchema = z.union([z.literal('continue'), Stage3dCameraSchema])
 export const Stage3dWorldSchema = z.strictObject({
   light: z.enum(['day', 'night', 'studio']).default('day'),
   background: hex.default('#9cc488'),
@@ -821,7 +829,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     type: z.literal('stage3d'),
     at,
     out,
-    camera: z.union([z.literal('continue'), Stage3dCameraSchema]).prefault({}),
+    camera: Stage3dCameraFieldSchema.prefault({}),
     world: Stage3dWorldSchema.prefault({}),
     actors: Stage3dActorsSchema,
     timeline: Stage3dTimelineSchema.default([]),
@@ -1031,6 +1039,21 @@ const builtInNames = (): Set<string> => {
 }
 
 /**
+ * Transitions this build no longer draws, and what a stored project gets instead.
+ *
+ * `break`, `shatter` and `crumble` shipped, so there are version-1 projects with
+ * them in, and a name the union refuses stops the project opening at all — the
+ * whole file, over one word in one scene. They never moved a pixel (they clipped
+ * holes onto an identical background), so a fade is both what they nearly were
+ * and the gentlest thing to read in their place.
+ */
+const RETIRED: Record<string, Transition> = {
+  break: 'fade',
+  shatter: 'fade',
+  crumble: 'fade',
+}
+
+/**
  * Reads `formercial/code` as `code`.
  *
  * A plugin's names are scoped, and `formercial/` is reserved, so someone writing
@@ -1053,7 +1076,8 @@ function unwrapFirstParty(value: unknown): unknown {
       typeof v === 'string' &&
       v.startsWith('formercial/') &&
       known.has(v.slice('formercial/'.length))
-    out[key] = alias ? (v as string).slice('formercial/'.length) : unwrapFirstParty(v)
+    const retired = key === 'transition' && typeof v === 'string' ? RETIRED[v] : undefined
+    out[key] = alias ? (v as string).slice('formercial/'.length) : (retired ?? unwrapFirstParty(v))
   }
   return out
 }
