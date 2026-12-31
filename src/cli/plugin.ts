@@ -7,7 +7,6 @@ import { existsSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { defineCliPlugin, type KickCliPlugin } from '@forinda/kickjs-cli'
-import { diskStorage } from '@forinda/kickjs-storage/disk'
 import { FORMATS, slugFrom, starterProject, type Format } from '@/core/project/project'
 import { createRegistry, driverReport, type FormercialConfig } from '@/core/render/registry'
 import { renderProject } from '@/core/render/render-project'
@@ -17,6 +16,8 @@ import { FormercialSettings, checkFps } from '@/core/settings'
 import { createTrust } from '@/core/storage/trust'
 import { fromPreset, presets, storePresetFonts } from '@/presets'
 import { openWorkspace } from '@/core/storage/open'
+import { diskFiles } from '@/core/storage/disk'
+import { createWorkspace } from '@/core/storage/workspace'
 import type { Workspace } from '@/core/storage/workspace'
 import { PLAYER_BUNDLE, servePage } from '@/render/serve'
 
@@ -154,12 +155,22 @@ export function formercialCliPlugin(config: FormercialConfig): KickCliPlugin {
     name: 'formercial',
     register(program, ctx) {
       const registry = createRegistry(config)
-      const open = (arg: string) => {
+      /**
+       * A project folder as a workspace.
+       *
+       * Without `history`, the filesystem and nothing else: no SQLite, no
+       * database client, no schema — none of which a render has any use for.
+       * They are an editor feature, and `history`, `rollback` and `name` are
+       * the three commands that ask for one.
+       */
+      const open = (arg: string, history = false) => {
         const { root, slug } = resolveProject(arg, ctx.projectRoot)
         return {
           root,
           slug,
-          ws: openWorkspace(diskStorage({ root }), { cwd: ctx.projectRoot, root }),
+          ws: history
+            ? openWorkspace(diskFiles({ root }), { cwd: ctx.projectRoot, root })
+            : createWorkspace(diskFiles({ root })),
         }
       }
       const group = program
@@ -292,7 +303,7 @@ export function formercialCliPlugin(config: FormercialConfig): KickCliPlugin {
         .command('history <project>')
         .description('List the steps a project has been through')
         .action(async (arg: string) => {
-          const { slug, ws } = open(arg)
+          const { slug, ws } = open(arg, true)
           if (!ws.history) throw new Error("history is off: SQLite couldn't start")
           await ws.remember(slug, await ws.getFile(slug, 'project.json'), 'outside')
           const current = (await ws.history.head(slug))?.id
@@ -309,7 +320,7 @@ export function formercialCliPlugin(config: FormercialConfig): KickCliPlugin {
         .command('rollback <project> <step>')
         .description('Put a project back to a step from history; the steps after it are kept')
         .action(async (arg: string, step: string) => {
-          const { slug, ws } = open(arg)
+          const { slug, ws } = open(arg, true)
           await ws.restore(slug, Number(step))
           ctx.log(`${slug} is back at step ${step}`)
         })
@@ -318,7 +329,7 @@ export function formercialCliPlugin(config: FormercialConfig): KickCliPlugin {
         .command('name <project> <step> [name]')
         .description('Name a step, like "v1"; leave the name out to clear it')
         .action(async (arg: string, step: string, name?: string) => {
-          const { slug, ws } = open(arg)
+          const { slug, ws } = open(arg, true)
           if (!ws.history) throw new Error("history is off: SQLite couldn't start")
           await ws.history.setLabel(slug, Number(step), name?.trim() || null)
         })

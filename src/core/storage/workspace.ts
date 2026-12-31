@@ -3,9 +3,11 @@
 // folder in the headless renderer — is a wiring choice.
 //
 // History is optional and lives in its own module: nothing here imports it, so a
-// workspace without one carries no database.
+// workspace without one carries no database — and the key guard is this folder's
+// own, so it carries no storage driver either. What is left is node:crypto, zod
+// through the project schema, and whatever Files it is handed.
 import { createHash } from 'node:crypto'
-import { checkKey } from '@forinda/kickjs-storage'
+import { checkKey } from './keys'
 import type { FileBody, FileStat, Files } from './files'
 import type { History } from './history'
 import { SLUG, parseProject, type Project } from '@/core/project/project'
