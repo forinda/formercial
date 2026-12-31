@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, test } from 'vitest'
-import { type BlockDef, blockDef, blockDefs, registerBlock } from './blocks'
+import { type BlockDef, blockDef, blockDefs, defineBlock, registerBlock } from './blocks'
 
 /** Stated here rather than read back from the registry, so a change has to be meant. */
 const BUILT_IN = [
@@ -37,6 +37,19 @@ describe('the block registry', () => {
 
   test('each block is filed under its own type', () => {
     for (const def of blockDefs()) expect(blockDef(def.type), def.type).toBe(def)
+  })
+
+  test('defineBlock works out which block it is from the type it is given', () => {
+    // A compile-time test: `T` used to appear only inside Extract<Block, …>, which
+    // TypeScript cannot infer from, so `b` came out as the whole union and every
+    // standalone call needed defineBlock<'text'>(…). Reading b.text here fails
+    // typecheck if that regresses.
+    const def = defineBlock({
+      type: 'text',
+      needs: (b) => (b.at ?? 0) + b.text.length,
+      mount: () => () => {},
+    })
+    expect(def.needs({ type: 'text', text: 'abcd' } as never)).toBe(4)
   })
 
   test('a registered block is found and drawn like any other', () => {
