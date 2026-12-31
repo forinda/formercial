@@ -28,6 +28,51 @@ export const textProblem = (svg: string): string | undefined =>
       '(Inkscape: Path > Object to Path; Illustrator: Type > Create Outlines) and save it again.'
     : undefined
 
+/**
+ * What a logo may cost, and why a logo needs a limit at all.
+ *
+ * The scene budget in project.ts charges a logo a fixed 20,000 because it
+ * cannot see inside the file; the file decides the real cost. A map traced
+ * from OpenStreetMap, or a drawing someone sent, is tens of thousands of
+ * curves, and extruding it with bevels is that many times a few hundred
+ * vertices — enough to lock up the browser of whoever opened the project.
+ * These caps make the charge honest: past them the scene says no and names
+ * what is too big, which is a far better afternoon than a frozen tab.
+ */
+export const LIMITS = { bytes: 2_000_000, shapes: 400, points: 20_000 } as const
+/** How finely a curve is cut, both when counting the cost and when extruding. */
+export const CURVE_SEGMENTS = 12
+
+/** The file is too big to be a logo, or is not a logo at all. */
+export function sizeProblem(svg: string): string | undefined {
+  if (svg.length > LIMITS.bytes)
+    return `this logo is ${Math.round(svg.length / 1000)} kB of drawing. A logo for a scene is a few shapes; this is closer to a map, and extruding it would lock up the page. Simplify it first.`
+  // <use> repeats a shape by reference, and a <use> whose target contains it
+  // repeats for ever. SVGLoader follows them, so the cycle is the loader's
+  // stack, not ours to catch.
+  if (/<use[\s>]/i.test(svg))
+    return 'this logo uses <use> to repeat shapes, which can refer to itself in a loop. Flatten it (Inkscape: Edit > Clone > Unlink Clone, then Path > Object to Path) and save it again.'
+  return undefined
+}
+
+/** The drawing is more than the budget said a logo would be. */
+export function tooMuch(shapes: { shape: THREE.Shape }[]): string | undefined {
+  if (shapes.length > LIMITS.shapes)
+    return `this logo has ${shapes.length} separate shapes, past the ${LIMITS.shapes} a scene allows. It is artwork rather than a logo; simplify it or use it as a picture instead.`
+  let points = 0
+  for (const { shape } of shapes) {
+    // Sampled at the resolution the extruder will use, so the count is the
+    // one that decides the vertices rather than a cheaper guess.
+    points += shape.getPoints(CURVE_SEGMENTS).length
+    for (const hole of shape.holes) points += hole.getPoints(CURVE_SEGMENTS).length
+    // Counted as it goes, so a file that is far over stops early rather than
+    // walking every curve in it first.
+    if (points > LIMITS.points)
+      return `this logo has more detail than a scene can extrude (past ${LIMITS.points} points). Simplify the paths — most of that detail disappears at the size a logo is seen anyway.`
+  }
+  return undefined
+}
+
 /** The shapes in the file, with the fill colour each came with. */
 export function shapesOf(parsed: SVGResult): { shape: THREE.Shape; color: THREE.Color }[] {
   const out: { shape: THREE.Shape; color: THREE.Color }[] = []
@@ -68,10 +113,14 @@ export function buildLogo(
   a: LogoSpec,
   material: THREE.Material,
 ): { root: THREE.Object3D } {
-  const problem = textProblem(svg)
-  if (problem) throw new Error(problem)
+  // Before the loader sees it, not after: the point is to refuse the work, and
+  // a file that is too big is too big to parse as well as to extrude.
+  const refuse = sizeProblem(svg) ?? textProblem(svg)
+  if (refuse) throw new Error(refuse)
   const parsed = new SVGLoader().parse(svg)
   const shapes = shapesOf(parsed)
+  const over = tooMuch(shapes)
+  if (over) throw new Error(over)
   if (shapes.length === 0)
     throw new Error(
       'this logo has no filled shapes to give thickness to. An outline-only drawing needs its ' +
@@ -99,7 +148,7 @@ export function buildLogo(
       bevelThickness: bevel,
       bevelSize: bevel,
       bevelSegments: 3,
-      curveSegments: 12,
+      curveSegments: CURVE_SEGMENTS,
     })
     const mesh = new THREE.Mesh(geometry, a.original ? material.clone() : material)
     if (a.original && 'color' in mesh.material)

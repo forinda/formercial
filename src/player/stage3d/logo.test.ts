@@ -1,7 +1,16 @@
 // @vitest-environment happy-dom
 import { describe, expect, test } from 'vitest'
 import * as THREE from 'three'
-import { buildLogo, fit, shapesOf, textProblem, type LogoSpec } from './logo'
+import {
+  buildLogo,
+  fit,
+  LIMITS,
+  shapesOf,
+  sizeProblem,
+  textProblem,
+  tooMuch,
+  type LogoSpec,
+} from './logo'
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js'
 
 const spec = (over: Partial<LogoSpec> = {}): LogoSpec => ({
@@ -44,6 +53,46 @@ describe('a logo file that cannot work', () => {
     const strokeOnly = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
       <path d="M0 0 L 10 10" stroke="#000" fill="none"/></svg>`
     expect(() => buildLogo(strokeOnly, spec(), material())).toThrow(/Stroke to Path/)
+  })
+})
+
+describe('what a logo may cost', () => {
+  // The scene budget charges a logo a fixed amount because it cannot see
+  // inside the file. These are what make that charge honest: a project from
+  // someone else should not be able to lock up the browser that opens it.
+  test('a file far too big to be a logo is refused before it is parsed', () => {
+    const huge = `<svg xmlns="http://www.w3.org/2000/svg">${' '.repeat(LIMITS.bytes)}</svg>`
+    expect(sizeProblem(huge)).toMatch(/kB of drawing/)
+    expect(() => buildLogo(huge, spec(), material())).toThrow(/lock up the page/)
+  })
+
+  test('<use> is refused, because a clone can refer to itself for ever', () => {
+    const loop = `<svg xmlns="http://www.w3.org/2000/svg"><g id="a"><use href="#a"/></g></svg>`
+    expect(sizeProblem(loop)).toMatch(/<use>/)
+    expect(() => buildLogo(loop, spec(), material())).toThrow(/Unlink Clone/)
+  })
+
+  test('too many shapes, or too much detail in them, is named rather than drawn', () => {
+    const square = new THREE.Shape([
+      new THREE.Vector2(0, 0),
+      new THREE.Vector2(1, 0),
+      new THREE.Vector2(1, 1),
+    ])
+    expect(tooMuch(Array.from({ length: 10 }, () => ({ shape: square })))).toBeUndefined()
+    expect(tooMuch(Array.from({ length: LIMITS.shapes + 1 }, () => ({ shape: square })))).toMatch(
+      /separate shapes/,
+    )
+    // And one shape can be as heavy as four hundred: a coastline traced into a
+    // single path is one shape with tens of thousands of points in it.
+    const traced = new THREE.Shape(
+      Array.from({ length: LIMITS.points + 10 }, (_, i) => new THREE.Vector2(i, i % 7)),
+    )
+    expect(tooMuch([{ shape: traced }])).toMatch(/more detail than a scene can extrude/)
+  })
+
+  test('an ordinary logo is nowhere near any of it', () => {
+    expect(sizeProblem(TWO_SHAPES)).toBeUndefined()
+    expect(tooMuch(shapesOf(new SVGLoader().parse(TWO_SHAPES)))).toBeUndefined()
   })
 })
 
