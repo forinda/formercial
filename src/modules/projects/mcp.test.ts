@@ -104,6 +104,7 @@ describe('mcp tools', () => {
       'list_presets',
       'list_projects',
       'list_transitions',
+      'preview_frame',
       'project_schema',
       'render_project',
       'resolve_timeline',

@@ -50,6 +50,7 @@ This runs the built app, building it first if there's no `dist/`. **Run `pnpm bu
 | `block_schema` | One block type's schema and a filled-in example of it |
 | `list_actor_kinds` / `actor_schema` | The same for what a `stage3d` block can hold |
 | `list_transitions` | Every transition a scene can be entered with |
+| `preview_frame` | Draw one moment as a PNG without rendering: `at` in seconds, `scene` for a scene's middle, or `count` for a strip across the video |
 | `check_project` | Whether a project would be accepted, without storing it: `{ ok, problems }`, each problem with its path, what is wrong, and the values a fixed field takes |
 | `resolve_timeline` | When each scene starts, how long it runs, and how long the whole video is — without rendering it |
 | `create_project` | A new commercial: `name`, and optionally a `preset` |
@@ -66,8 +67,9 @@ A typical run:
 
 1. `list_presets`, then `create_project` with one.
 2. `get_project`, change the text and code, then `check_project` to see it would be accepted, then `update_project` with the `version` you read. If someone else changed it first, the update is refused and returns the `current` version: read again and redo the edit.
-3. `resolve_timeline` if the length matters to whoever asked — it answers in a call rather than in a render.
-4. `render_project`, then poll `get_renders` until the job is `done`. Rendering takes about 2–3 times the length of the spot.
+3. `preview_frame` to look at what you wrote. Every frame is a pure function of its time, so one moment is drawn on its own — three frames of a six-minute lesson take about three seconds, against minutes for a render. The PNGs are written into the project's `previews/` folder and the call says where. Anything the page reported comes back with them, so a scene that cannot load a picture says so rather than arriving as a blank frame.
+4. `resolve_timeline` if the length matters to whoever asked — it answers in a call rather than in a render.
+5. `render_project`, then poll `get_renders` until the job is `done`. Rendering takes about 2–3 times the length of the spot.
 
 `list_block_types` then `block_schema` is the cheap path: `project_schema`
 hands over every block variant, the whole 3D actor union and every theme field
