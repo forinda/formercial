@@ -124,14 +124,14 @@ importers:
         specifier: ^8.19.2
         version: 8.19.2(@forinda/kickjs-devtools-kit@7.3.1(@forinda/kickjs@10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7)))(better-sqlite3@13.2.0)(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(typescript@7.0.2)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)))(zod@4.6.7)
       '@forinda/kickjs-devtools':
-        specifier: ^7.19.3
-        version: 7.19.3(@forinda/kickjs@10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7))(ws@8.23.0)(zod@4.6.7)
+        specifier: ^7.19.4
+        version: 7.19.4(@forinda/kickjs@10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7))(ws@8.23.0)(zod@4.6.7)
       '@forinda/kickjs-devtools-kit':
         specifier: 7.3.1
         version: 7.3.1(@forinda/kickjs@10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7))
       '@forinda/kickjs-testing':
-        specifier: ^8.4.1
-        version: 8.4.1(@forinda/kickjs@10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7))(commander@15.1.0)(express@5.3.0)(supertest@7.3.2)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)))
+        specifier: ^8.4.2
+        version: 8.4.2(@forinda/kickjs@10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7))(commander@15.1.0)(express@5.3.0)(supertest@7.3.2)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)))
       '@forinda/kickjs-vite':
         specifier: ^8.7.0
         version: 8.7.0(@forinda/kickjs-cli@8.19.2(@forinda/kickjs-devtools-kit@7.3.1(@forinda/kickjs@10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7)))(better-sqlite3@13.2.0)(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(typescript@7.0.2)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)))(zod@4.6.7))(@forinda/kickjs@10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7))(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0))
@@ -652,8 +652,8 @@ packages:
       '@forinda/kickjs':
         optional: true
 
-  '@forinda/kickjs-devtools@7.19.3':
-    resolution: {integrity: sha512-wuylHAethJDO3pHmXUXqL4lQZzWPjXd6oU2LTMXawvvEAuUb+lipErniZV2A5Svuu6D4dCn4d8QIt7zeH0f9JQ==}
+  '@forinda/kickjs-devtools@7.19.4':
+    resolution: {integrity: sha512-GdkzdPEo5jcVplB6zKuk5MaP/jNKl8v2GBGRW+WIrQ6gyA94g+VVTR8+pvYfN8DlMY2wShjKV30ZT9Plx5MEug==}
     engines: {node: '>=20.0'}
     peerDependencies:
       '@forinda/kickjs': '>=8.6.0'
@@ -710,8 +710,8 @@ packages:
       vitest:
         optional: true
 
-  '@forinda/kickjs-testing@8.4.1':
-    resolution: {integrity: sha512-oW42CJRE2qqRLpb4D/GAZF8yb1AsJXfnYU7rSasPqC3Jg5ASRwshHjSsHpuGz13U2jBTugQvj0XFbcWKtrlsLQ==}
+  '@forinda/kickjs-testing@8.4.2':
+    resolution: {integrity: sha512-F/r/vUZKz4hek2WosdClEc7qWeDa8IIxGd/DRd6Hgms3QZlZYW+Eg/PxxWvJv2ml3rWbz+S38L7Nc/0iLjnSnw==}
     engines: {node: '>=20.0'}
     peerDependencies:
       '@forinda/kickjs': '>=5.18.0'
@@ -4843,7 +4843,7 @@ snapshots:
     optionalDependencies:
       '@forinda/kickjs': 10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7)
 
-  '@forinda/kickjs-devtools@7.19.3(@forinda/kickjs@10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7))(ws@8.23.0)(zod@4.6.7)':
+  '@forinda/kickjs-devtools@7.19.4(@forinda/kickjs@10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7))(ws@8.23.0)(zod@4.6.7)':
     dependencies:
       '@forinda/kickjs': 10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7)
       '@forinda/kickjs-devtools-kit': 7.3.1(@forinda/kickjs@10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7))
@@ -4892,7 +4892,7 @@ snapshots:
       - yup
       - zod
 
-  '@forinda/kickjs-testing@8.4.1(@forinda/kickjs@10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7))(commander@15.1.0)(express@5.3.0)(supertest@7.3.2)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)))':
+  '@forinda/kickjs-testing@8.4.2(@forinda/kickjs@10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7))(commander@15.1.0)(express@5.3.0)(supertest@7.3.2)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)))':
     dependencies:
       '@forinda/kickjs': 10.15.0(dotenv@17.4.2)(express@5.3.0)(serve-static@2.2.1)(zod@4.6.7)
       '@forinda/kickjs-cli-kit': 0.1.4(commander@15.1.0)

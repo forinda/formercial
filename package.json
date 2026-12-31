@@ -82,9 +82,9 @@
   },
   "devDependencies": {
     "@forinda/kickjs-cli": "^8.19.2",
-    "@forinda/kickjs-devtools": "^7.19.3",
+    "@forinda/kickjs-devtools": "^7.19.4",
     "@forinda/kickjs-devtools-kit": "7.3.1",
-    "@forinda/kickjs-testing": "^8.4.1",
+    "@forinda/kickjs-testing": "^8.4.2",
     "@forinda/kickjs-vite": "^8.7.0",
     "@swc/core": "^1.16.22",
     "@tailwindcss/vite": "^4.3.5",
