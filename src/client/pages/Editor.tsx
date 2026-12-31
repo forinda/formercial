@@ -171,7 +171,16 @@ export default function Editor(props: {
                     json: { trusted: true, version },
                   })
                 } catch (err) {
-                  setTrustStale((err as Error).message)
+                  const failed = err as Error & { status?: number; body?: { version?: string } }
+                  setTrustStale(failed.message)
+                  // Catch the editor up to what is actually there, so the next
+                  // press is about that and not a repeat of the refused version.
+                  // outsideChange flags a conflict instead of reloading when
+                  // there are unsaved edits, so nothing in progress is discarded.
+                  if (failed.status === 409 && failed.body?.version) {
+                    await session.outsideChange(failed.body.version)
+                    return
+                  }
                 }
                 await session.refresh()
               }}

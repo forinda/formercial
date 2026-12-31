@@ -274,9 +274,10 @@ export function ThemePanel({
           app can reach.
         </p>
         <p className="text-muted-foreground text-xs">
-          What you write or paste here is treated as yours and runs straight away &mdash; the trust
-          prompt is for code that arrives another way, such as a pulled change or an agent&rsquo;s
-          edit. Read anything you paste from elsewhere before saving it.
+          Saving here keeps whatever trust the project already has; it does not grant it. A plugin
+          added to a project carrying no other code runs as soon as you save, so read anything you
+          paste from elsewhere first. If the project is not trusted, its plugins stay as
+          placeholders until you trust it.
         </p>
         <PluginsField project={project} onChange={onChange} />
       </Group>
