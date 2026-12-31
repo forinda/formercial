@@ -98,64 +98,20 @@ export const SCENE_CSS = `
 .text { font-size: calc(1.8 * var(--u)); color: var(--muted); margin: 0; max-width: 70ch }
 .code, .term, .tree { font-family: var(--mono); font-size: calc(1.3 * var(--u)); line-height: 1.55; background: var(--box); border: 1px solid var(--line); border-radius: 4px; padding: calc(1.6 * var(--u)) calc(2 * var(--u)); margin: 0; white-space: pre; overflow: hidden; font-variant-ligatures: none }
 .label { display: block; font-size: calc(1.05 * var(--u)); color: var(--muted); letter-spacing: .08em; text-transform: uppercase; margin-bottom: calc(.8 * var(--u)) }
-.editor { --ed-line: 1.55em; font-variant-ligatures: none; font-family: var(--mono); font-size: calc(2.2 * var(--u)); background: #1e1e1e; color: #d4d4d4; border-radius: 10px; overflow: hidden; box-shadow: 0 calc(.8 * var(--u)) calc(2.4 * var(--u)) rgb(0 0 0 / .3) }
-.ed-tabs { background: #252526; display: flex; font-size: .8em }
-.ed-tab { background: #1e1e1e; color: #fff; padding: .7em 1.6em; border-top: 2px solid #007acc }
-.ed-tab.off { background: #2d2d2d; color: #969696; border-top-color: transparent }
-.ed-view { --ed-line: 1.55em; position: relative; overflow: hidden }
-.ed-scroller { display: flex; position: relative; line-height: var(--ed-line) }
-.ed-current { position: absolute; left: 0; right: 0; height: var(--ed-line); background: #2a2d2e; outline: 1px solid #333 }
-.ed-gutter, .ed-code { position: relative; margin: 0; font: inherit; line-height: inherit; white-space: pre }
-.ed-gutter { color: #858585; text-align: right; padding: 0 1.2em 0 .8em; flex: none }
-.ed-code { flex: 1 }
-.ed-caret { display: inline-block; width: 2px; height: 1.2em; background: #aeafad; vertical-align: -0.25em }
-.ed-caret[hidden] { visibility: hidden }
-.ed-thumb { position: absolute; right: 0; width: .7em; background: rgb(121 121 121 / .4) }
-.ed-thumb[hidden] { display: none }
-.ed-status { display: flex; justify-content: space-between; background: #007acc; color: #fff; font-size: .7em; padding: .3em 1em }
-.editor .k { color: #569cd6 } .editor .s { color: #ce9178 } .editor .c { color: #6a9955; font-style: normal } .editor .n { color: #b5cea8 } .editor .f { color: #dcdcaa }
-.array { --arr-rise: calc(9.5 * var(--u)); --arr-text: 4.2; padding-top: var(--arr-rise) }
 .run .array { --arr-rise: calc(4 * var(--u)); --arr-text: 2.8 }
 .run .arr-row { height: calc(5.5 * var(--u)) }
 .run .array .arr-note { display: none }
-.arr-row { position: relative; font-size: calc(var(--arr-text) * var(--u)); height: calc(8 * var(--u)); margin-bottom: var(--arr-rise) }
-.arr-cell { position: absolute; top: 0; width: calc(100% / var(--n) - .8 * var(--u)); height: 100%; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-variant-ligatures: none; background: var(--box); border: calc(.25 * var(--u)) solid var(--line); border-radius: 6px; color: var(--fg) }
-.arr-probe { position: absolute; left: 0; top: 0; visibility: hidden; white-space: pre }
-.arr-cell.on { border-color: var(--accent); color: var(--accent); z-index: 1 }
-.arr-cell.done { border-color: var(--good); color: var(--good) }
-.arr-cell.dim { opacity: .25 }
-.stk { display: grid; gap: calc(2 * var(--u)) }
-.stk-pile { display: flex; flex-direction: column; justify-content: flex-end; gap: calc(.8 * var(--u)); min-height: calc(26 * var(--u)) }
-.stk-frame { display: flex; flex-wrap: wrap; align-items: center; gap: calc(1.6 * var(--u)); padding: calc(1 * var(--u)) calc(1.6 * var(--u)); background: var(--box); border: calc(.2 * var(--u)) solid var(--line); border-radius: 6px }
-.stk-frame.top { border-color: var(--accent) }
-.stk-frame em { font-family: var(--mono); font-style: normal; font-size: calc(2.2 * var(--u)); color: var(--accent); min-width: 8em }
-.stk-var { display: inline-flex; align-items: baseline; gap: .4em; font-family: var(--mono); font-variant-ligatures: none; font-size: calc(2.6 * var(--u)) }
-.stk-var i { font-style: normal; color: var(--muted) }
-.stk-var b { font-weight: 500; color: var(--fg) }
-.stk-var.on b { color: var(--good) }
-.run { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: calc(2.4 * var(--u)); align-items: start }
-.run-main { display: grid; gap: calc(1.6 * var(--u)); min-width: 0 }
-.run-side { display: grid; gap: calc(1.6 * var(--u)); min-width: 0 }
 .run [data-part] { transition: none }
 .run .dim { opacity: .3 }
-.run-panel { background: var(--box); border: calc(.15 * var(--u)) solid var(--line); border-radius: 8px; padding: calc(1.2 * var(--u)) calc(1.6 * var(--u)) }
-.run-title { font-family: var(--mono); font-size: calc(1.5 * var(--u)); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: calc(.8 * var(--u)) }
 .run .stk-pile { min-height: calc(12 * var(--u)) }
-.run-out { margin: 0; min-height: 3.1em; font-family: var(--mono); font-variant-ligatures: none; font-size: calc(2.2 * var(--u)); line-height: 1.55; color: var(--good); white-space: pre-wrap }
-.run-more { font-family: var(--mono); font-size: calc(1.6 * var(--u)); color: var(--muted); text-align: center }
-.run-items { display: flex; flex-wrap: wrap; gap: calc(.8 * var(--u)); min-height: calc(4.4 * var(--u)) }
-.run-items span { font-family: var(--mono); font-size: calc(1.9 * var(--u)); padding: calc(.5 * var(--u)) calc(1.2 * var(--u)); border: calc(.15 * var(--u)) solid var(--accent); border-radius: 6px; color: var(--fg) }
 /* Room after the longest line, for a ring around its end. */
 .run .ed-code, .rev .ed-code { position: relative; padding-right: 1.2ch }
 /* Pinned to the corner until drawn: left where the text ends, it would widen the code and shrink its font. */
-.run-ring { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none }
-.run-ring path { fill: none; stroke: #f2a33a; stroke-width: calc(.18 * var(--u)); stroke-linecap: round }
 .run .stk-frame em { min-width: 0; margin-right: auto }
 /* Beside code, the stack and output read at about the code's size, so a deep stack still fits the frame. */
 .run .stk-frame { gap: calc(.4 * var(--u)) calc(1.2 * var(--u)); padding: calc(.6 * var(--u)) calc(1.2 * var(--u)) }
 .run .stk-var { font-size: calc(1.8 * var(--u)) }
 .run .stk-frame em { font-size: calc(1.6 * var(--u)) }
-.run-out { font-size: calc(1.8 * var(--u)) }
 .rev { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: calc(2.4 * var(--u)); align-items: start }
 .rev-code { min-width: 0 }
 .rev .ed-tabs { align-items: center }
@@ -175,8 +131,6 @@ export const SCENE_CSS = `
 .rev-ch.on span { color: var(--accent) }
 .rev-ch b { display: block; height: calc(.35 * var(--u)); background: var(--line); border-radius: 99px; overflow: hidden }
 .rev-ch i { display: block; height: 100%; background: var(--accent) }
-.arr-note { font-family: var(--display); font-size: calc(2.8 * var(--u)); text-align: center; min-height: 1.4em; color: var(--fg) }
-.arr-count { font-family: var(--mono); font-size: calc(2.4 * var(--u)); text-align: center; color: var(--muted); margin-top: calc(.8 * var(--u)) }
 .caret[hidden] { display: none }
 .caret { display: inline-block; width: .6em; height: 1.1em; background: var(--accent); vertical-align: -0.2em }
 .k { color: var(--keyword) } .s { color: var(--good) } .c { color: var(--muted); font-style: italic } .n { color: var(--accent) } .f { color: var(--call) }
