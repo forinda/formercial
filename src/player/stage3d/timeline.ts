@@ -1,5 +1,6 @@
 // What a 3D scene looks like at any moment, worked out from time alone. Nothing
 // here depends on what was drawn before, so frames can be drawn in any order.
+import { clamp, EASES } from '../ease'
 import type { Block } from '@/core/project/project'
 
 export type Stage3d = Extract<Block, { type: 'stage3d' }>
@@ -41,13 +42,6 @@ const TURN_SECONDS = 0.3
 export const WALK_STRIDE = 1.72
 const TAU = Math.PI * 2
 
-const clamp = (x: number) => Math.min(1, Math.max(0, x))
-const EASES: Record<Action['ease'], (x: number) => number> = {
-  linear: (x) => x,
-  in: (x) => x * x * x,
-  out: (x) => 1 - (1 - x) ** 3,
-  inout: (x) => x * x * (3 - 2 * x),
-}
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k
 const lerp3 = (a: Vec3, b: Vec3, k: number): Vec3 => [
   lerp(a[0], b[0], k),

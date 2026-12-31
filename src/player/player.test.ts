@@ -625,6 +625,12 @@ describe('a block that reveals its own contents is not revealed twice', () => {
     const cards = wrappers.find((w) => w.querySelector('.card'))!
     const headline = wrappers.find((w) => !w.querySelector('.card'))!
 
+    // Mid-reveal the plain block is part-way through, on cubic-out and no other
+    // curve: REVEAL is 0.4, so at t=0.15 the fraction is 0.375 and the opacity
+    // is 1 - (1 - 0.375)^3, rounded to three places. Pinned because the shared
+    // easing module's one condition is that reveal keeps this curve — without
+    // the number here, swapping it for a gentler one passes every test.
+    expect(headline.style.opacity).toBe('0.756')
     // Mid-reveal the plain block is part-way through; the cards wrapper is untouched.
     expect(Number(headline.style.opacity)).toBeGreaterThan(0)
     expect(Number(headline.style.opacity)).toBeLessThan(1)

@@ -2,6 +2,7 @@
 // or randomness, so a moment in a transition always draws the same frame. The
 // breaking effects cut the old scene's picture with one clip path instead of
 // copying it into pieces, which keeps them cheap to render.
+import { clamp, EASES } from './ease'
 import { checkPluginId } from '@/core/plugin-id'
 import { registerTransitionName } from '@/core/project/project'
 
@@ -53,8 +54,7 @@ export const defineTransition = (spec: TransitionSpec): TransitionSpec => spec
 /** Nothing to transition from: just show it. */
 const showScene = (): Effect => ({ incoming: {} })
 
-const clamp = (x: number) => Math.min(1, Math.max(0, x))
-const ease = (p: number) => 1 - (1 - p) ** 2
+const ease = EASES.softOut
 const n = (x: number) => Math.round(x * 10) / 10
 /** The same number for the same seed, everywhere: a stand-in for randomness. */
 const seeded = (seed: number) => {

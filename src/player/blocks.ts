@@ -1,6 +1,7 @@
 // The built-in blocks. Each one builds its DOM once and returns a draw(local)
 // that sets everything from the scene's local time, so the same time always
 // draws the same frame.
+import { clamp, EASES } from './ease'
 import type { z } from 'zod'
 import { checkPluginId } from '@/core/plugin-id'
 import { registerBlockSchema } from '@/core/project/project'
@@ -72,12 +73,11 @@ export const defineBlock = <T extends Block['type']>(spec: BlockDef<Of<T>> & { t
 
 const REVEAL = 0.4
 const DEFAULT_CPS = 34
-const clamp = (x: number) => Math.min(1, Math.max(0, x))
 
 /** Fade and lift in over REVEAL seconds from `at`. */
 export function reveal(el: HTMLElement, since: number) {
   const r = clamp(since / REVEAL)
-  const eased = 1 - (1 - r) ** 3
+  const eased = EASES.out(r)
   el.style.opacity = String(Math.round(eased * 1000) / 1000)
   el.style.transform =
     r >= 1 ? '' : `translateY(calc(${Math.round((1 - eased) * 1000) / 1000} * 1.2 * var(--u)))`
@@ -187,7 +187,7 @@ export function arrayView(b: ArrayBlock, time: number) {
     const { start, end } = times[n]
     if (time < start) return
     const p = end > start ? clamp((time - start) / (end - start)) : 1
-    const eased = p * p * (3 - 2 * p)
+    const eased = EASES.inout(p)
     const arc = Math.sin(Math.PI * p)
     const moving = p < 1
     const at = (slot: number) => slots[slot] ?? null
@@ -328,7 +328,7 @@ export function editorView(source: string, rows: number, cps: number, since: num
   let scroll = 0
   for (let k = rows; k < starts.length; k++) {
     const r = clamp((since - starts[k] / cps + SCROLL_SECONDS) / SCROLL_SECONDS)
-    scroll += 1 - (1 - r) ** 3
+    scroll += EASES.out(r)
   }
   return {
     typed,
@@ -342,7 +342,7 @@ export function editorView(source: string, rows: number, cps: number, since: num
 type RunBlock = Of<'run'>
 type Fading = { text: string; opacity: number; going?: boolean }
 
-const ease = (x: number) => 1 - (1 - clamp(x)) ** 3
+const ease = (x: number) => EASES.out(clamp(x))
 
 /** Everything a run block shows at a time: a pure function of it, like the other step blocks. */
 /** A run block's tabs: the first is its `file` and `source`. */
