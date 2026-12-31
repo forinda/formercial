@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { beforeAll, describe, expect, test } from 'vitest'
 import type { Timeline } from '@/core/project/timeline'
 import { hasCommand } from './media'
-import { audioGraph, duckRatio } from './audio'
+import { audioGraph, placed, duckRatio } from './audio'
 
 const timeline = (...scenes: { start: number; length: number; clip?: string }[]): Timeline => ({
   scenes: scenes.map((s, i) => ({
@@ -946,6 +946,52 @@ describe('sounds laid over the scenes', () => {
       }) as never,
     ).filter
     expect(quieter).toContain('volume=0.40')
+  })
+})
+
+describe('where a sound sits across the frame', () => {
+  test('a centred sound needs no filter at all', () => {
+    expect(placed(0)).toBe('')
+  })
+
+  test('it keeps its power across the picture, so nothing dips in the middle', () => {
+    for (const pan of [-1, -0.5, -0.2, 0.2, 0.5, 1]) {
+      const [, l, r] = /c0=([\d.]+)\*c0\|c1=([\d.]+)\*c1/.exec(placed(pan))!
+      // A linear pan dips about 3 dB halfway; squares summing to one is what
+      // keeps a sound crossing the frame at one loudness.
+      expect(Number(l) ** 2 + Number(r) ** 2, `pan ${pan}`).toBeCloseTo(1, 2)
+    }
+  })
+
+  test('left is left and right is right, and hard means hard', () => {
+    const hardLeft = /c0=([\d.]+)\*c0\|c1=([\d.]+)\*c1/.exec(placed(-1))!
+    expect(Number(hardLeft[1])).toBeCloseTo(1, 2)
+    expect(Number(hardLeft[2])).toBeCloseTo(0, 2)
+    const right = /c0=([\d.]+)\*c0\|c1=([\d.]+)\*c1/.exec(placed(0.5))!
+    expect(Number(right[2])).toBeGreaterThan(Number(right[1]))
+  })
+
+  test('each channel keeps its own content, so a stereo file is not folded to mono', () => {
+    // c0 from c0 and c1 from c1: a pan that mixed them would make a stereo
+    // whoosh mono on its way past the middle.
+    expect(placed(0.4)).toMatch(/c0=[\d.]+\*c0\|c1=[\d.]+\*c1/)
+  })
+
+  test('it reaches the graph on the sound that asked for it', () => {
+    const { filter } = audioGraph({
+      scenes: [
+        {
+          id: 'a',
+          start: 0,
+          length: 2,
+          sounds: [{ file: 'media/hit.mp3', at: 0, volume: 1, pan: 1 }],
+        },
+      ],
+      total: 2,
+    } as never)
+    expect(filter).toContain('pan=stereo|')
+    // Placed before the delay, which only moves it in time.
+    expect(filter.indexOf('pan=stereo')).toBeLessThan(filter.indexOf('adelay'))
   })
 })
 

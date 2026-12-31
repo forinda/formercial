@@ -23,7 +23,7 @@ export type Clip = {
   gain?: number
 }
 /** A sound laid over a scene, at a time measured from the scene's own start. */
-export type TimelineSound = { file: string; at: number; volume: number }
+export type TimelineSound = { file: string; at: number; volume: number; pan: number }
 
 export type TimelineScene = {
   id: string

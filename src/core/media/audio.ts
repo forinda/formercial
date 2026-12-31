@@ -128,6 +128,29 @@ function delivered(total: number, chain: string): string[] {
   ]
 }
 
+/**
+ * A sound moved across the stereo picture, as a filter: nothing when it is
+ * centred.
+ *
+ * Constant power, so the two channels' squares always sum to one: a linear pan
+ * dips about 3 dB in the middle, and a sound panning across the frame would be
+ * heard to get quieter halfway and louder again.
+ *
+ * Each channel keeps its own content and is only scaled, so a stereo file
+ * leaning right is not folded to mono on the way.
+ *
+ * Deliberately not HRTF or sofalizer: that collapses on phone speakers, which
+ * is where most of this is watched.
+ */
+export function placed(pan: number): string {
+  const x = Math.min(1, Math.max(-1, pan))
+  if (x === 0) return ''
+  const angle = ((x + 1) * Math.PI) / 4
+  const l = Math.cos(angle).toFixed(3)
+  const r = Math.sin(angle).toFixed(3)
+  return `pan=stereo|c0=${l}*c0|c1=${r}*c1,`
+}
+
 /** Where the ducker starts working, as a linear amplitude: -30.46 dBFS. */
 const THRESHOLD = 0.03
 
@@ -203,7 +226,12 @@ export function audioGraph(
   // start, so the scene's start is added here and nowhere else: a scene that
   // grows or moves takes its sounds with it.
   const hits = timeline.scenes.flatMap((s) =>
-    (s.sounds ?? []).map((x) => ({ file: x.file, volume: x.volume, start: s.start + x.at })),
+    (s.sounds ?? []).map((x) => ({
+      file: x.file,
+      volume: x.volume,
+      pan: x.pan,
+      start: s.start + x.at,
+    })),
   )
   const files = [...new Set(hits.map((h) => h.file))]
   inputs.push(...files)
@@ -221,7 +249,9 @@ export function audioGraph(
       const label = `e${fxLabels.length}`
       const from = uses.length > 1 ? taps[u] : `[${input}:a]`
       const level = use.volume === 1 ? '' : `volume=${use.volume.toFixed(2)},`
-      sfx.push(`${from}${FORMAT},${level}adelay=${Math.round(use.start * 1000)}:all=1[${label}]`)
+      sfx.push(
+        `${from}${FORMAT},${level}${placed(use.pan)}adelay=${Math.round(use.start * 1000)}:all=1[${label}]`,
+      )
       fxLabels.push(`[${label}]`)
     })
   })

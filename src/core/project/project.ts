@@ -853,6 +853,13 @@ const sceneBase = {
         at: z.number().min(0).default(0),
         /** Its level, 1 being the file as it is. */
         volume: z.number().min(0).max(4).default(1),
+        /**
+         * Where it sits across the stereo picture: -1 hard left, 1 hard right.
+         *
+         * A card sliding in from the right sounding like it came from the right
+         * costs nothing and does most of what placement is for.
+         */
+        pan: z.number().min(-1).max(1).default(0),
       }),
     )
     .default([]),
