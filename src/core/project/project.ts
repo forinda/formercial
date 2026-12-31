@@ -426,6 +426,15 @@ export const ProjectPluginsSchema = z.array(
   }),
 )
 export const Stage3dTimelineSchema = z.array(Stage3dActionSchema).max(5000)
+/**
+ * Where a 3D scene's camera starts, or `"continue"` to begin where the previous
+ * 3D scene's camera finished.
+ *
+ * The match cut already worked by hand: author this scene's camera to equal the
+ * last one's end pose and use `transition: "cut"`. What was missing was the
+ * affordance — the pose had to be copied by hand, and 0.01 of drift is a visible
+ * jump.
+ */
 export const Stage3dCameraSchema = z.strictObject({
   /** Isometric keeps things flat and parallel; perspective is like a real lens. */
   view: z.enum(['isometric', 'perspective']).default('isometric'),
@@ -753,7 +762,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     type: z.literal('stage3d'),
     at,
     out,
-    camera: Stage3dCameraSchema.prefault({}),
+    camera: z.union([z.literal('continue'), Stage3dCameraSchema]).prefault({}),
     world: Stage3dWorldSchema.prefault({}),
     actors: Stage3dActorsSchema,
     timeline: Stage3dTimelineSchema.default([]),

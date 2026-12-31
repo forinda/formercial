@@ -1,7 +1,7 @@
 // What a 3D scene looks like at any moment, worked out from time alone. Nothing
 // here depends on what was drawn before, so frames can be drawn in any order.
 import { clamp, EASES } from '../ease'
-import type { Block } from '@/core/project/project'
+import { Stage3dCameraSchema, type Block, type Project } from '@/core/project/project'
 
 export type Stage3d = Extract<Block, { type: 'stage3d' }>
 type Vec3 = [number, number, number]
@@ -92,6 +92,19 @@ export function clipProblem(
     : `"${actor}" has no clip "${missing.clip}"; it has no animations`
 }
 
+/**
+ * The camera a 3D block starts from.
+ *
+ * `"continue"` is resolved before anything draws, by withContinuedCameras, so by
+ * here it is always a pose. If one ever reaches this far it falls back to the
+ * default rather than failing: a scene drawn from the wrong angle is a better
+ * answer than a render that stops.
+ */
+const DEFAULT_CAMERA = Stage3dCameraSchema.parse({})
+
+export const cameraOf = (b: Pick<Stage3d, 'camera'>) =>
+  b.camera === 'continue' ? DEFAULT_CAMERA : b.camera
+
 export function stageAt(b: Pick<Stage3d, 'actors' | 'timeline' | 'camera'>, t: number): StageState {
   const actions = ordered(b.timeline)
   const actors = new Map<string, ActorState>()
@@ -170,11 +183,12 @@ export function stageAt(b: Pick<Stage3d, 'actors' | 'timeline' | 'camera'>, t: n
     }
     actors.set(actor.id, s)
   }
+  const start = cameraOf(b)
   const camera: CameraState = {
-    position: [...b.camera.position],
-    target: [...b.camera.target],
-    size: b.camera.size,
-    fov: b.camera.fov,
+    position: [...start.position],
+    target: [...start.target],
+    size: start.size,
+    fov: start.fov,
   }
   for (const a of actions) {
     if (a.actor !== 'camera' || t < a.at) continue
@@ -197,4 +211,36 @@ function walkSpeed(mine: Action[], a: Action, actor: Stage3d['actors'][number]):
     if (earlier.scale !== undefined) scale = earlier.scale
   }
   return distance(from, a.move!) / a.seconds / (WALK_STRIDE * scale)
+}
+
+/**
+ * Resolve every `camera: "continue"` to where the previous 3D scene's camera
+ * finished, so a match cut is the same numbers rather than two poses copied by
+ * hand that drift apart by 0.01.
+ *
+ * A pure function of the project, run once before anything draws: the rest of
+ * the engine then only ever sees a pose, and a frame still depends on nothing
+ * but its own time.
+ *
+ * `view` and `tallZoom` continue too. A cut from an isometric camera to a
+ * perspective one is not a match however well the position lines up.
+ */
+export function withContinuedCameras(project: Project): Project {
+  let last: Stage3d['camera'] | undefined
+  let seen = false
+  const scenes = project.scenes.map((scene) => {
+    if (scene.kind !== 'blocks') return scene
+    const blocks = scene.blocks.map((block) => {
+      if (block.type !== 'stage3d') return block
+      const b = block as Stage3d
+      const carried = b.camera === 'continue' && last ? last : b.camera
+      const resolved: Stage3d = { ...b, camera: carried }
+      const end = stageAt(resolved, stage3dLength(resolved)).camera
+      last = { ...cameraOf(resolved), ...end, position: [...end.position], target: [...end.target] }
+      seen = true
+      return resolved
+    })
+    return { ...scene, blocks }
+  })
+  return seen ? { ...project, scenes } : project
 }

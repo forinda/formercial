@@ -9,7 +9,14 @@ import type { BlockCtx } from '../blocks'
 import { type Built, actorBuilder, registerActorBuilder } from './actors'
 import { modelMayLoad } from './model-url'
 import { CLIPS, makePerson } from './person'
-import { clipProblem, stageAt, stageProblems, type ActorState, type Stage3d } from './timeline'
+import {
+  clipProblem,
+  stageAt,
+  stageProblems,
+  type ActorState,
+  type Stage3d,
+  cameraOf,
+} from './timeline'
 
 type Actor = Stage3d['actors'][number]
 type Surface = { color: string; rough: number; metal: number; coat: number; glow: number }
@@ -469,7 +476,8 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
 
   const gl = renderer()
   const scene = new THREE.Scene()
-  lightWorld(scene, b.world, new THREE.Vector3(...b.camera.target), gl)
+  const startCamera = cameraOf(b)
+  lightWorld(scene, b.world, new THREE.Vector3(...startCamera.target), gl)
   // Wait for all of them, so a failed model doesn't leave the others to load unowned.
   const pieces = await Promise.allSettled(
     b.actors.map(async (a) => {
@@ -488,7 +496,9 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
   }
   const aspect = ctx.width / ctx.height
   const camera: THREE.OrthographicCamera | THREE.PerspectiveCamera =
-    b.camera.view === 'isometric' ? new THREE.OrthographicCamera() : new THREE.PerspectiveCamera()
+    startCamera.view === 'isometric'
+      ? new THREE.OrthographicCamera()
+      : new THREE.PerspectiveCamera()
   camera.near = 0.1
   camera.far = 400
   const copy = canvas.getContext('2d')!
@@ -507,7 +517,7 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
     // `size` and `fov` describe the 16:9 picture. Other shapes keep the same width,
     // so nothing is cut off the sides of a tall frame.
     const wide = 16 / 9
-    const zoom = ctx.format === '9:16' ? b.camera.tallZoom : 1
+    const zoom = ctx.format === '9:16' ? startCamera.tallZoom : 1
     if (camera instanceof THREE.OrthographicCamera) {
       const halfWidth = (state.camera.size * wide) / 2 / zoom
       camera.left = -halfWidth
