@@ -3,7 +3,7 @@
 // no CSS transitions, timers or clocks.
 import { TWO_TALL_LINES, captionChunks } from '@/core/media/caption-chunks'
 import { fontFaceCss } from '@/core/assets/fonts'
-import { FORMATS, type Format, type Project, type Scene } from '@/core/project/project'
+import { FORMATS, shownIn, type Format, type Project, type Scene } from '@/core/project/project'
 import type { Timeline, TimelineScene } from '@/core/project/timeline'
 import { type BlockCtx, type BlockDef, blockCss, blockDef, exit, reveal } from './blocks'
 import { withContinuedCameras } from './stage3d/timeline'
@@ -40,11 +40,16 @@ function defOf(type: string): BlockDef<never> {
 }
 
 /** How long a scene's blocks take to finish appearing, plus time to read them. */
-export function sceneNeeds(scene: Scene, read = 1): number {
-  if (scene.kind !== 'blocks' || scene.blocks.length === 0) return 0
-  const needs = (b: Scene & { kind: 'blocks' }) =>
-    b.blocks.map((block) => (defOf(block.type).needs as (x: typeof block) => number)(block))
-  return Math.max(...needs(scene)) + read
+export function sceneNeeds(scene: Scene, read = 1, format?: Format): number {
+  if (scene.kind !== 'blocks') return 0
+  // A block kept for another shape asks this one for no time at all.
+  const blocks = scene.blocks.filter((b) => shownIn(b, format))
+  if (blocks.length === 0) return 0
+  return (
+    Math.max(
+      ...blocks.map((block) => (defOf(block.type).needs as (x: typeof block) => number)(block)),
+    ) + read
+  )
 }
 
 /** The scene's shared rules plus every registered block's own, built when asked
@@ -163,59 +168,65 @@ export function createPlayer(
       root.innerHTML = `<style>${sheet(pluginCss)}</style><div class="scene"><div class="stack"></div></div>`
       const frame = root.querySelector<HTMLElement>('.scene')!
       const body = root.querySelector<HTMLElement>('.stack')!
-      const draws = scene.blocks.map((block) => {
-        const wrap = document.createElement('div')
-        wrap.className = 'block'
-        try {
-          // A plugin block is drawn by the project's own plugin when there is one
-          // to draw it; otherwise defOf gives the stand-in that says there isn't.
-          const own =
-            block.type === 'plugin' ? plugins.blocks.get((block as { use: string }).use) : undefined
-          if (block.type === 'plugin' && !own && !opts.trusted)
-            lockedScenes.push(`${scene.id}/${(block as { use: string }).use}`)
-          const def = own ? asBlockDef(own) : defOf(block.type)
-          // A full-bleed block is appended to the scene and not to the stack,
-          // because the stack is what gets zoomed down when its content
-          // overflows - and a canvas meant to fill the frame, scaled with
-          // everything else, leaves a gap at the right and bottom. Which happens
-          // exactly when a sibling block overflows, so the 3D silently stops
-          // filling the frame at the moment nobody is looking at it.
-          ;('bleed' in def ? frame : body).append(wrap)
-          const paint = (
-            def.mount as (r: HTMLElement, b: typeof block, c: BlockCtx) => (l: number) => void
-          )(wrap, block, ctx)
-          // A full-bleed block fills the scene, so it doesn't lift in like the
-          // others; a block that reveals its own contents must not have them
-          // revealed twice, once here and once by itself.
-          const still = 'bleed' in def || 'revealsOwn' in def
-          // An exit before the entry is not an exit: it would uncover the block
-          // early, since `exit` writes the wrapper after `reveal` has correctly
-          // hidden it. Treated as no exit at all rather than drawn backwards.
-          const out = block.out != null && block.out > (block.at ?? 0) ? block.out : undefined
-          return (local: number) => {
-            // Every frame is a pure function of its time, and these wrappers are
-            // not rewritten by `reveal` each frame: without this, drawing a
-            // frame after one past the exit keeps the exit's opacity. The
-            // renderer draws the last frame first to fit the scene, so this is
-            // the ordinary path and not an edge case.
-            if (still && out != null) {
-              wrap.style.opacity = ''
-              wrap.style.transform = ''
+      // A block kept for another shape is not mounted here at all: not hidden
+      // with CSS, which would still load its images and run its work.
+      const draws = scene.blocks
+        .filter((block) => shownIn(block, format))
+        .map((block) => {
+          const wrap = document.createElement('div')
+          wrap.className = 'block'
+          try {
+            // A plugin block is drawn by the project's own plugin when there is one
+            // to draw it; otherwise defOf gives the stand-in that says there isn't.
+            const own =
+              block.type === 'plugin'
+                ? plugins.blocks.get((block as { use: string }).use)
+                : undefined
+            if (block.type === 'plugin' && !own && !opts.trusted)
+              lockedScenes.push(`${scene.id}/${(block as { use: string }).use}`)
+            const def = own ? asBlockDef(own) : defOf(block.type)
+            // A full-bleed block is appended to the scene and not to the stack,
+            // because the stack is what gets zoomed down when its content
+            // overflows - and a canvas meant to fill the frame, scaled with
+            // everything else, leaves a gap at the right and bottom. Which happens
+            // exactly when a sibling block overflows, so the 3D silently stops
+            // filling the frame at the moment nobody is looking at it.
+            ;('bleed' in def ? frame : body).append(wrap)
+            const paint = (
+              def.mount as (r: HTMLElement, b: typeof block, c: BlockCtx) => (l: number) => void
+            )(wrap, block, ctx)
+            // A full-bleed block fills the scene, so it doesn't lift in like the
+            // others; a block that reveals its own contents must not have them
+            // revealed twice, once here and once by itself.
+            const still = 'bleed' in def || 'revealsOwn' in def
+            // An exit before the entry is not an exit: it would uncover the block
+            // early, since `exit` writes the wrapper after `reveal` has correctly
+            // hidden it. Treated as no exit at all rather than drawn backwards.
+            const out = block.out != null && block.out > (block.at ?? 0) ? block.out : undefined
+            return (local: number) => {
+              // Every frame is a pure function of its time, and these wrappers are
+              // not rewritten by `reveal` each frame: without this, drawing a
+              // frame after one past the exit keeps the exit's opacity. The
+              // renderer draws the last frame first to fit the scene, so this is
+              // the ordinary path and not an edge case.
+              if (still && out != null) {
+                wrap.style.opacity = ''
+                wrap.style.transform = ''
+              }
+              if (!still) reveal(wrap, local - (block.at ?? 0))
+              paint(local)
+              // Last, so it has the final say on the wrapper: a block that is
+              // leaving is leaving, whatever its own draw just asked for.
+              if (out != null) exit(wrap, local - out, !('bleed' in def))
             }
-            if (!still) reveal(wrap, local - (block.at ?? 0))
-            paint(local)
-            // Last, so it has the final say on the wrapper: a block that is
-            // leaving is leaving, whatever its own draw just asked for.
-            if (out != null) exit(wrap, local - out, !('bleed' in def))
+          } catch (err) {
+            // Mounted anyway, so a block that threw on the way in still has its
+            // place in the stack rather than vanishing from the layout.
+            if (!wrap.isConnected) body.append(wrap)
+            fail(err)
+            return () => {}
           }
-        } catch (err) {
-          // Mounted anyway, so a block that threw on the way in still has its
-          // place in the stack rather than vanishing from the layout.
-          if (!wrap.isConnected) body.append(wrap)
-          fail(err)
-          return () => {}
-        }
-      })
+        })
       // A scene with more than fits is zoomed down once (never below 55%),
       // measured with real fonts and every block at its final size.
       let fitted = false

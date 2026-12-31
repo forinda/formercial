@@ -32,7 +32,7 @@ export async function renderProject(opts: {
   opts.signal?.throwIfAborted()
   const { project } = await ws.read(slug)
   const clips = await clipLengths(ws, slug, project)
-  const timeline = resolveTimeline(project, clips, sceneNeeds)
+  const timeline = resolveTimeline(project, clips, sceneNeeds, format)
   // One copy of each file, however many times it is used: a sound played on
   // every cut would otherwise be staged once per cut.
   const inputs = [

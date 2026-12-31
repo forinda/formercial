@@ -8,6 +8,8 @@ export const FORMATS = {
   '1:1': [1080, 1080],
 } as const
 export type Format = keyof typeof FORMATS
+/** The formats, as a list, for the schemas that let a scene or block pick some. */
+export const FORMAT_NAMES = Object.keys(FORMATS) as [Format, ...Format[]]
 /** How big --u is per format, in 1% of the frame's width: larger where the frame is narrower. */
 export const UNIT: Record<Format, number> = { '16:9': 1, '1:1': 1.35, '9:16': 1.85 }
 
@@ -32,6 +34,21 @@ const at = z.number().min(0).optional()
 // not that the scene owes it more time. An `out` past the end of the scene
 // simply never happens.
 const out = z.number().min(0).optional()
+/**
+ * The formats a scene or block appears in. Left out, it appears in all of them.
+ *
+ * One project renders to every format, reflowed by CSS, and that stays the
+ * design: splitting a project in two means two scene lists, two sets of voice
+ * clips and silent drift between them. This is the narrow way out for the
+ * cases CSS cannot reflow — a wide-only diagram, a tall-only stack — without
+ * forking anything. A scene nobody shows in a format takes no time and no
+ * voice there, so the rest of the video closes up around it.
+ */
+const only = z.array(z.enum(FORMAT_NAMES)).nonempty().optional()
+
+/** Whether a scene or block is shown in this format. */
+export const shownIn = (thing: { only?: readonly Format[] }, format?: Format) =>
+  !format || !thing.only || thing.only.includes(format)
 
 const tone = z.enum(['fg', 'muted', 'accent', 'good', 'bad'])
 // One thing a doodle draws: a line along an SVG path, or a handwritten label.
@@ -895,19 +912,21 @@ export const Stage3dWorldSchema = z.strictObject({
  * same reason: nothing here should have to enumerate them.
  */
 const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('eyebrow'), at, out, text: z.string() }),
+  z.object({ type: z.literal('eyebrow'), at, out, only, text: z.string() }),
   z.object({
     type: z.literal('headline'),
     at,
     out,
+    only,
     text: z.string(),
     accent: z.string().optional(),
   }),
-  z.object({ type: z.literal('text'), at, out, text: z.string() }),
+  z.object({ type: z.literal('text'), at, out, only, text: z.string() }),
   z.object({
     type: z.literal('code'),
     at,
     out,
+    only,
     label: z.string().optional(),
     lang: codeLang.default('ts'),
     source: z.string(),
@@ -917,6 +936,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     type: z.literal('editor'),
     at,
     out,
+    only,
     /** The name on the tab. */
     file: z.string().default('untitled'),
     lang: codeLang.default('py'),
@@ -938,12 +958,14 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     type: z.literal('array'),
     at,
     out,
+    only,
     ...arrayFields,
   }),
   z.object({
     type: z.literal('stack'),
     at,
     out,
+    only,
     /** What happens, in order. */
     steps: StackStepsSchema,
   }),
@@ -952,6 +974,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
       type: z.literal('run'),
       at,
       out,
+      only,
       /** The name on the tab. */
       file: z.string().default('untitled'),
       lang: codeLang.default('c'),
@@ -1072,6 +1095,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
       type: z.literal('revise'),
       at,
       out,
+      only,
       /** The name on the tab. */
       file: z.string().default('untitled'),
       lang: codeLang.default('ts'),
@@ -1104,15 +1128,17 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     type: z.literal('terminal'),
     at,
     out,
+    only,
     label: z.string().optional(),
     source: z.string(),
     cps: z.number().positive().optional(),
   }),
-  z.object({ type: z.literal('tree'), at, out, lines: z.array(z.string()) }),
+  z.object({ type: z.literal('tree'), at, out, only, lines: z.array(z.string()) }),
   z.object({
     type: z.literal('stamp'),
     at,
     out,
+    only,
     text: z.string(),
     tone: z.enum(['good', 'bad']),
     until: z.number().min(0).optional(),
@@ -1121,12 +1147,14 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     type: z.literal('cards'),
     at,
     out,
+    only,
     items: z.array(z.object({ title: z.string(), sub: z.string().optional() })),
   }),
   z.object({
     type: z.literal('chips'),
     at,
     out,
+    only,
     label: z.string().optional(),
     items: z.array(z.string()),
   }),
@@ -1134,6 +1162,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     type: z.literal('end'),
     at,
     out,
+    only,
     wordmark: z.string(),
     tagline: z.string().optional(),
     command: z.string().optional(),
@@ -1143,6 +1172,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     type: z.literal('icon'),
     at,
     out,
+    only,
     /** Height of each icon, in the same units as the scene's text. */
     size: z.number().positive().max(40).default(8),
     items: z.array(
@@ -1161,6 +1191,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     type: z.literal('gif'),
     at,
     out,
+    only,
     path: z
       .string()
       .regex(/^media\/[\w./-]+\.gif$/, { error: 'a .gif under media/' })
@@ -1177,6 +1208,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     type: z.literal('doodle'),
     at,
     out,
+    only,
     /** The drawing's own coordinates. Paths and labels are placed in them. */
     viewBox: viewBox.default('0 0 1600 720'),
     /** Show a pen drawing each line. */
@@ -1193,6 +1225,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     type: z.literal('plugin'),
     at,
     out,
+    only,
     /** Which of the project's own plugins draws this, by its namespaced id. */
     use: z.string(),
     /** Whatever that plugin reads; it is the plugin's job to check its own. */
@@ -1202,6 +1235,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     type: z.literal('stage3d'),
     at,
     out,
+    only,
     camera: Stage3dCameraFieldSchema.prefault({}),
     world: Stage3dWorldSchema.prefault({}),
     actors: Stage3dActorsSchema,
@@ -1269,6 +1303,7 @@ const sceneBase = {
   /** How long the transition takes. Default: a length that suits its kind. */
   transitionSeconds: z.number().positive().max(5).optional(),
   caption: z.string(),
+  only,
   spoken: z.string().optional(),
   voice: z.enum(['tts', 'recording']).default('tts'),
   /**

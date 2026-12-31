@@ -21,7 +21,7 @@ export default function Render(props: {
 }) {
   const host = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const timeline = resolveTimeline(props.project, props.clips, sceneNeeds)
+    const timeline = resolveTimeline(props.project, props.clips, sceneNeeds, props.format)
     const player = createPlayer(host.current!, props.project, timeline, props.format, {
       trusted: props.trusted,
       fileUrl: (path) => fileUrl(props.slug, path),

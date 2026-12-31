@@ -4,6 +4,11 @@ Every block has a `type` and an optional `at`: the number of seconds into the sc
 
 Blocks stack top to bottom in the order listed. Sizes follow the format, so a block looks right in all three shapes.
 
+Every block also takes `only`: the formats it appears in, like `["16:9"]`. In
+any other format it is never built — not hidden with CSS, which would still
+load its images — and it asks that format for none of the scene's length. The
+same field works on a scene; see [One project, three shapes](./project-json#one-project-three-shapes).
+
 ## eyebrow
 
 A small uppercase label, in the accent color.
