@@ -206,6 +206,10 @@ describe('mcp tools', () => {
         .send({ project: custom('export function draw() {}'), baseVersion: version })
         .expect(200)
     ).body)
+    // The project's first code is not trusted just by being saved: a project with
+    // none has no hash and counts as trusted, and that must not carry onto code.
+    expect((await http.get(url)).body.trusted).toBe(false)
+    await http.post(`${url}/trust`).send({ trusted: true, version }).expect(204)
     expect((await http.get(url)).body.trusted).toBe(true)
 
     const edited = await http

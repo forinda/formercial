@@ -1,6 +1,6 @@
 // The editor's copy of a project: saves on a short pause, notices when the
 // file changed on disk, and never silently overwrites someone else's edit.
-import type { Project } from '@/core/project/project'
+import { carriesCode, type Project } from '@/core/project/project'
 import type { Clip } from '@/core/project/timeline'
 
 export type Status = 'saved' | 'saving' | 'conflict' | 'error'
@@ -45,7 +45,16 @@ export class ProjectSession {
 
   set(project: Project) {
     this.dirty = true
-    this.update({ project, status: this.state.status === 'conflict' ? 'conflict' : 'saving' })
+    // A project with no code counts as trusted, because there is nothing to run.
+    // The server will not carry that onto the project's first custom scene or
+    // plugin — and neither does this, or the preview would compile and run it in
+    // the seconds before a save says otherwise.
+    const gainedCode = !carriesCode(this.state.project) && carriesCode(project)
+    this.update({
+      project,
+      ...(gainedCode ? { trusted: false } : {}),
+      status: this.state.status === 'conflict' ? 'conflict' : 'saving',
+    })
     if (this.state.status === 'conflict') return
     clearTimeout(this.timer)
     this.timer = setTimeout(() => void this.save(), SAVE_AFTER)
@@ -83,9 +92,15 @@ export class ProjectSession {
       return this.update({ status: 'error', error: body.detail ?? `save failed (${res.status})` })
     // Edits made while this save was on its way are still to be saved.
     this.dirty = this.state.project !== sent
+    // And an answer about trust describes the project that was sent, not whatever
+    // is on screen now. If an edit since then added the project's first code, the
+    // server has not seen it and its "trusted" is not about it — taking the grant
+    // would put back the trust `set` just withdrew, and the preview would run it.
+    // Same condition as there, and as the server's.
+    const grantedForOlder = this.dirty && !carriesCode(sent) && carriesCode(this.state.project)
     this.update({
       version: body.version,
-      trusted: body.trusted ?? this.state.trusted,
+      trusted: grantedForOlder ? false : (body.trusted ?? this.state.trusted),
       history: body.history ?? this.state.history,
       status: this.dirty ? 'saving' : 'saved',
       error: undefined,

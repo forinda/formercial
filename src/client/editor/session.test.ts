@@ -176,3 +176,83 @@ describe('catching up after a refused trust request', () => {
     expect(s.state.project.name).toBe('Mine')
   })
 })
+
+describe('what the editor dares draw before a save comes back', () => {
+  const withPlugin = (name: string) => ({
+    ...starterProject(name),
+    plugins: [{ use: 'myorg/g', api: 1, script: 'export function mount(){ return () => {} }' }],
+  })
+
+  test('the first plugin is untrusted the moment it is set, not once the save lands', async () => {
+    // A project with no code counts as trusted, because there is nothing to run.
+    // If that survived into the project's first plugin, the preview would compile
+    // and run it in the seconds before the server said otherwise.
+    const { fetch } = server()
+    const s = session(fetch)
+    expect(s.state.trusted).toBe(true)
+
+    s.set(withPlugin('Mine'))
+    expect(s.state.trusted, 'synchronously, before any request').toBe(false)
+  })
+
+  test('an ordinary edit leaves trust alone', async () => {
+    const { fetch } = server()
+    const s = session(fetch)
+    s.set({ ...s.state.project, name: 'Renamed' })
+    expect(s.state.trusted).toBe(true)
+  })
+
+  test('editing a project that already carries code does not withdraw its trust', async () => {
+    // Only going from no code to code is the gate; a trusted project stays
+    // trusted while its own code is edited here.
+    const { fetch } = server()
+    const s = new ProjectSession(
+      'demo',
+      { project: withPlugin('Local'), version: 'v1', clips: {}, trusted: true },
+      fetch,
+    )
+    s.set(withPlugin('Local renamed'))
+    expect(s.state.trusted).toBe(true)
+  })
+})
+
+describe('a trust answer that arrives after the project has moved on', () => {
+  const withPlugin = (name: string) => ({
+    ...starterProject(name),
+    plugins: [{ use: 'myorg/g', api: 1, script: 'export function mount(){ return () => {} }' }],
+  })
+
+  test('it does not put back the trust the new code withdrew', async () => {
+    // The race: a save of the code-free project is in flight, the server will
+    // answer "trusted" about that, and the first plugin is pasted while it is on
+    // its way. Taking the answer would mark the pasted plugin trusted and the
+    // preview would run it.
+    let release: (() => void) | undefined
+    const held = new Promise<void>((r) => (release = r))
+    const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        await held
+        return new Response(JSON.stringify({ version: 'v2', trusted: true }), { status: 200 })
+      }
+      return new Response(
+        JSON.stringify({ project: starterProject('S'), version: 'v1', clips: {}, trusted: true }),
+      )
+    }) as unknown as typeof globalThis.fetch
+
+    const s = session(fetch)
+    s.set({ ...s.state.project, name: 'Renamed' })
+    await vi.advanceTimersByTimeAsync(600)
+
+    // The plugin lands while that save is still out.
+    s.set(withPlugin('Renamed'))
+    expect(s.state.trusted, 'withdrawn as soon as it is set').toBe(false)
+
+    // Let only that answer land: the next save is still behind its debounce, so
+    // what is asserted is this response alone, not a later one that happens to
+    // agree.
+    release?.()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(s.state.version, 'the held save did answer').toBe('v2')
+    expect(s.state.trusted, 'the answer was about the project without the plugin').toBe(false)
+  })
+})

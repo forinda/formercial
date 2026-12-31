@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import type { Project } from '@/core/project/project'
+import { carriesCode, type Project } from '@/core/project/project'
 import { FormercialSettings } from '@/core/settings'
 
 type TrustFile = Record<string, Record<string, string>>
@@ -30,7 +30,7 @@ export function defaultTrustFile(): string {
 export function customHash(project: Project): string | null {
   const custom = project.scenes.filter((s) => s.kind === 'custom')
   const plugins = project.plugins ?? []
-  if (custom.length === 0 && plugins.length === 0) return null
+  if (!carriesCode(project)) return null
   const scenes = custom.map((s) => (s.kind === 'custom' ? [s.id, s.html, s.css, s.script] : []))
   // A project with no plugins hashes exactly as it did before they existed, so
   // nobody is asked to trust again for a feature they are not using.
