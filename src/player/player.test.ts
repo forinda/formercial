@@ -863,3 +863,35 @@ describe('a transition longer than the scenes it sits between', () => {
     expect(under(host).style.visibility, 'and done at 0.6').toBe('hidden')
   })
 })
+
+describe('a Look can carry a mask and a filter', () => {
+  // Only `filter` is asserted here, because only `filter` has a user yet: the
+  // flip is lit with one. `mask` is applied by the same two lines, and the first
+  // feathered wipe is what will hold it down.
+  test('a filter reaches the element', () => {
+    // The fields are only worth having if place() writes them, and place()
+    // builds the whole style string at once — easy to add a field to the type
+    // and forget the line that applies it.
+    const flipped = project([
+      {
+        id: 'one',
+        kind: 'blocks',
+        minSeconds: 2,
+        caption: '',
+        blocks: [{ type: 'text', text: 'A' }],
+      },
+      {
+        id: 'two',
+        kind: 'blocks',
+        minSeconds: 2,
+        caption: '',
+        transition: 'flip',
+        blocks: [{ type: 'text', text: 'B' }],
+      },
+    ])
+    const { host, player, timeline } = mount(flipped)
+    player.frame(timeline.scenes[1]!.start + 0.1)
+    const style = host.querySelector<HTMLElement>('[data-scene="one"]')!.getAttribute('style')!
+    expect(style).toMatch(/filter: brightness\(/)
+  })
+})

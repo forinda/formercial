@@ -12,6 +12,24 @@ export type Look = {
   shift?: number
   transform?: string
   clipPath?: string
+  /**
+   * A CSS mask, for an edge that is not a hard line.
+   *
+   * `clipPath` can only cut: every wipe here has the same one-pixel edge. A
+   * gradient mask feathers it, and a mask built from a luma ramp wipes along
+   * the picture rather than across the frame.
+   */
+  mask?: string
+  /**
+   * A CSS filter, for the things CSS transforms cannot say.
+   *
+   * A brightness ramp for a surface turning under a light, or an SVG filter
+   * referenced by url(#id) — `feGaussianBlur stdDeviation="N 0"` for the
+   * one-directional blur of a whip pan, which `blur()` cannot do, or
+   * `feTurbulence` with a fixed seed, which Chromium specifies exactly and so
+   * stays a pure function of the time like everything else here.
+   */
+  filter?: string
 }
 export type Effect = {
   incoming: Look
@@ -218,14 +236,26 @@ export const TRANSITION_SPECS: TransitionSpec[] = [
     opening: showScene,
     effect: (p, w) => {
       const depth = `perspective(${Math.round(Math.max(w * 1.6, 1))}px)`
+      // The halves stop short of edge-on and overlap there. A face turned the
+      // full 90 degrees has no width, and with the other side still hidden the
+      // entire frame was var(--bg) for a frame or two: a flip that dissolved
+      // through flat colour. At 78 degrees a face is always presenting, and the
+      // sign change at the midpoint reads as the card carrying on round.
+      const TURN = 78
+      // And it reads as a lit surface rather than a dissolve: a face turning
+      // away from the light darkens, deepest where it is nearest edge-on.
+      const lit = `brightness(${n(1 - 0.45 * Math.sin(Math.PI * p))})`
       return p < 0.5
         ? {
             oldOnTop: true,
             incoming: { opacity: 0 },
-            outgoing: { transform: `${depth} rotateY(${(p * 180).toFixed(1)}deg)` },
+            outgoing: { transform: `${depth} rotateY(${n(p * 2 * TURN)}deg)`, filter: lit },
           }
         : {
-            incoming: { transform: `${depth} rotateY(${((p - 1) * 180).toFixed(1)}deg)` },
+            incoming: {
+              transform: `${depth} rotateY(${n((p - 1) * 2 * TURN)}deg)`,
+              filter: lit,
+            },
             // Past halfway it's turned away: only the new side shows.
             outgoing: { opacity: 0 },
           }

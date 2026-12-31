@@ -276,7 +276,7 @@ export function createPlayer(
     s: (typeof scenes)[number],
     state: { live: boolean; shown: boolean; look?: Look; z: number },
   ) {
-    const { opacity, shift, transform, clipPath } = state.look ?? {}
+    const { opacity, shift, transform, clipPath, mask, filter } = state.look ?? {}
     s.el.dataset.live = String(state.live)
     // The whole style at once, so its text doesn't depend on what was drawn before.
     s.el.style.cssText = [
@@ -285,6 +285,10 @@ export function createPlayer(
       `z-index: ${state.z}`,
       ...(transform || shift ? [`transform: ${transform ?? `translateX(${round(shift!)}%)`}`] : []),
       ...(clipPath ? [`clip-path: ${clipPath}`] : []),
+      // -webkit- as well: Chromium still wants the prefix for mask-image, and
+      // Chromium is what renders every delivered frame.
+      ...(mask ? [`-webkit-mask-image: ${mask}`, `mask-image: ${mask}`] : []),
+      ...(filter ? [`filter: ${filter}`] : []),
     ].join('; ')
   }
 

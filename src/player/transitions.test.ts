@@ -87,9 +87,27 @@ describe('transitionEffect', () => {
 
   test('a flip shows one side at a time, and ends square on', () => {
     expect(transitionEffect('flip', 0.25, W, H).incoming.opacity).toBe(0)
-    expect(transitionEffect('flip', 0.25, W, H).outgoing!.transform).toContain('rotateY(45.0deg)')
+    // A quarter of the way through, a quarter of the turn: 39 of the 78 degrees
+    // each half covers.
+    expect(transitionEffect('flip', 0.25, W, H).outgoing!.transform).toContain('rotateY(39deg)')
     expect(transitionEffect('flip', 0.75, W, H).outgoing).toEqual({ opacity: 0 })
-    expect(transitionEffect('flip', 1, W, H).incoming.transform).toContain('rotateY(0.0deg)')
+    expect(transitionEffect('flip', 1, W, H).incoming.transform).toContain('rotateY(0deg)')
+  })
+
+  test('a flip never leaves the frame empty, and is lit as it turns', () => {
+    // Both halves used to reach a full 90 degrees, where a face has no width.
+    // With the other side still hidden, the whole frame was var(--bg) for a
+    // frame or two: a flip that dissolved through flat colour.
+    const angle = (t: string | undefined) =>
+      Math.abs(Number(/rotateY\((-?[\d.]+)deg\)/.exec(t ?? '')?.[1] ?? NaN))
+    for (const p of [0.45, 0.49, 0.5, 0.51, 0.55]) {
+      const e = transitionEffect('flip', p, W, H)
+      const showing = e.incoming.opacity === 0 ? e.outgoing!.transform : e.incoming.transform
+      expect(angle(showing), `at p=${p} the presenting face is edge-on`).toBeLessThan(85)
+      // And it is shaded: nearest the turn is darkest.
+      const look = e.incoming.opacity === 0 ? e.outgoing! : e.incoming
+      expect(look.filter, `at p=${p}`).toMatch(/^brightness\(0\.[1-6]/)
+    }
   })
 })
 
