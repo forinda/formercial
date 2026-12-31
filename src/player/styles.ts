@@ -95,10 +95,6 @@ export const SCENE_CSS = `
 /* A run or revise block on its own sits in the middle of the frame, not in its top third. */
 .stack:has(> .block:only-child > :is(.run, .rev)) { justify-content: center }
 .block { min-width: 0 }
-.stage3d { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; display: block }
-.eyebrow { font-family: var(--mono); font-size: calc(1.25 * var(--u)); letter-spacing: .14em; text-transform: uppercase; color: var(--accent) }
-.headline { font-family: var(--display); font-weight: 800; font-size: calc(3.9 * var(--u)); line-height: 1.05; letter-spacing: -0.02em; margin: 0; text-wrap: balance }
-.headline em { font-style: normal; color: var(--accent) }
 .text { font-size: calc(1.8 * var(--u)); color: var(--muted); margin: 0; max-width: 70ch }
 .code, .term, .tree { font-family: var(--mono); font-size: calc(1.3 * var(--u)); line-height: 1.55; background: var(--box); border: 1px solid var(--line); border-radius: 4px; padding: calc(1.6 * var(--u)) calc(2 * var(--u)); margin: 0; white-space: pre; overflow: hidden; font-variant-ligatures: none }
 .label { display: block; font-size: calc(1.05 * var(--u)); color: var(--muted); letter-spacing: .08em; text-transform: uppercase; margin-bottom: calc(.8 * var(--u)) }
