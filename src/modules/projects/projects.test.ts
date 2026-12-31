@@ -432,15 +432,31 @@ describe('projects api', () => {
     expect(res.body.trusted).toBe(false)
   })
 
-  test('a custom scene you add in the editor can run', async () => {
+  test('the first custom scene you add in the editor is not trusted by saving it', async () => {
+    // A project with no code has no hash and counts as trusted, because there is
+    // nothing to run. That must not carry onto the first real code it gets: the
+    // user is asked once, and then their edits keep it.
     const http = await boot()
     const { version } = (await http.get('/api/v1/projects/demo')).body
-    const res = await http
+    const added = await http
       .put('/api/v1/projects/demo')
       .set('x-formercial-editor', '1')
       .send({ project: customProject(), baseVersion: version })
       .expect(200)
-    expect(res.body.trusted).toBe(true)
+    expect(added.body.trusted).toBe(false)
+
+    await http
+      .post('/api/v1/projects/demo/trust')
+      .send({ trusted: true, version: added.body.version })
+      .expect(204)
+
+    // And from then on, editing it in the editor keeps it.
+    const edited = await http
+      .put('/api/v1/projects/demo')
+      .set('x-formercial-editor', '1')
+      .send({ project: customProject(), baseVersion: added.body.version })
+      .expect(200)
+    expect(edited.body.trusted).toBe(true)
   })
 
   test('starts a project from a preset', async () => {
