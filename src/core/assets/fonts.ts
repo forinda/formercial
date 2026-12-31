@@ -58,20 +58,60 @@ const FORMATS: Record<FontKind, string> = {
   otf: 'opentype',
 }
 
-/** @font-face rules for the fonts stored in the project. */
-export function fontFaceCss(theme: Theme, fileUrl: (path: string) => string): string {
+/**
+ * Fonts a plugin brings with it.
+ *
+ * They go through the same rules as a project's own, for the same reason: an
+ * `@font-face` cannot live in a shadow root, so player.ts hoists all of them to
+ * the page. A plugin injecting its own stylesheet would work in the preview and
+ * then quietly produce the fallback font in a render.
+ */
+export type PluginFont = {
+  family: string
+  weight: number
+  /** An https URL, or a path the app serves. */
+  url: string
+  kind?: FontKind
+}
+
+const PLUGIN_FONTS: PluginFont[] = []
+
+export function registerFontFace(font: PluginFont) {
+  // No scope rule here, unlike blocks and presets: a font family is a real name
+  // that belongs to whoever made the font, and "myorg/Inter" is not a font.
+  if (!FAMILY.test(font.family)) throw new Error(`"${font.family}" is not a usable font family`)
+  if (!Number.isInteger(font.weight)) throw new Error('a font weight is a whole number')
+  // The url ends up inside a CSS url(), so nothing may close it or start a rule.
+  if (!/^(https:\/\/|\/)[\w./-]+$/.test(font.url))
+    throw new Error(`"${font.url}" is not a usable font url: https or an absolute path, no quotes`)
+  PLUGIN_FONTS.push(font)
+}
+
+const face = (family: string, weight: number, url: string, format: string) =>
+  `@font-face { font-family: '${family.replace(/'/g, '')}'; font-weight: ${weight}; src: url('${url.replace(/'/g, '%27')}') format('${format}'); font-display: block }`
+
+/** @font-face rules for the fonts stored in the project, and any a plugin brought. */
+export function fontFaceCss(theme: Theme, fileUrl?: (path: string) => string): string {
   // The schema already keeps these plain; skip anything else rather than trust it.
-  return (theme.fonts.files ?? [])
+  // A plugin's fonts carry their own url, so they are written even where the
+  // project's own cannot be: without a fileUrl there is nothing to resolve a
+  // stored font's path against, but a plugin font needs nothing resolved.
+  return (fileUrl ? (theme.fonts.files ?? []) : [])
     .filter(
       (f) =>
         FAMILY.test(f.family) &&
         Number.isInteger(f.weight) &&
         /^media\/fonts\/[\w.-]+$/.test(f.path),
     )
-    .map(
-      (f) =>
-        `@font-face { font-family: '${f.family.replace(/'/g, '')}'; font-weight: ${f.weight}; src: url('${fileUrl(f.path).replace(/'/g, '%27')}') format('${FORMATS[f.path.split('.').pop() as FontKind] ?? 'woff2'}'); font-display: block }`,
+    .map((f) =>
+      face(
+        f.family,
+        f.weight,
+        fileUrl!(f.path),
+        FORMATS[f.path.split('.').pop() as FontKind] ?? 'woff2',
+      ),
     )
+    .concat(PLUGIN_FONTS.map((f) => face(f.family, f.weight, f.url, FORMATS[f.kind ?? 'woff2'])))
     .join('\n')
 }
 
