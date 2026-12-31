@@ -967,6 +967,22 @@ export const ProjectSchema = z
     captionStyle: z.enum(['lines', 'words']).default('lines'),
     /** Seconds of picture kept after a scene's voice ends, before the next scene. */
     pauseSeconds: z.number().min(0).max(5).default(1.3),
+    /**
+     * A silent hold on the first frame before anything starts, in seconds.
+     *
+     * Platforms autoplay a video with the first moment already running, so a
+     * video that starts on its opening word loses it. Held at the engine rather
+     * than authored into each project, where it was applied inconsistently and
+     * so could not be relied on. It also fixes the sound: every clip is delayed
+     * by its scene's start, so scene one's voice used to begin on frame 0 while
+     * the opening fade was still running.
+     *
+     * Default 0, because projects already pad this by hand and a default would
+     * land on top of theirs.
+     */
+    leadSeconds: z.number().min(0).max(5).default(0),
+    /** The same at the end: a hold on the last frame, after everything is done. */
+    tailSeconds: z.number().min(0).max(5).default(0),
     plugins: ProjectPluginsSchema.default([]),
     scenes: z.array(SceneSchema).min(1),
   })

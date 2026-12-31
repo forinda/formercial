@@ -895,3 +895,73 @@ describe('a Look can carry a mask and a filter', () => {
     expect(style).toMatch(/filter: brightness\(/)
   })
 })
+
+describe('the hold at each end is a held frame', () => {
+  test('a scene is never handed a time outside its own length', () => {
+    // No built-in block can show this: every one of them clamps the time it is
+    // given before using it. A custom scene is handed the number raw, which is
+    // what makes the contract observable — and a project's own code is exactly
+    // what must not be handed a negative time or one past the end.
+    const reporting = parseProject({
+      ...starterProject('H'),
+      leadSeconds: 1,
+      tailSeconds: 1,
+      scenes: [
+        {
+          id: 'c',
+          kind: 'custom',
+          caption: '',
+          minSeconds: 2,
+          html: '<p id="n"></p>',
+          script:
+            'export function draw(t, ctx) { ctx.root.getElementById("n").textContent = String(Math.round(t * 100) / 100) }',
+        },
+      ],
+    })
+    const { host, player, timeline } = mount(reporting)
+    const shown = () =>
+      Number(
+        host.querySelector<HTMLElement>('[data-scene="c"]')!.shadowRoot!.getElementById('n')!
+          .textContent,
+      )
+
+    player.frame(0.5)
+    expect(shown(), 'inside the lead').toBe(0)
+    player.frame(timeline.total - 0.2)
+    expect(shown(), 'inside the tail').toBe(timeline.scenes[0]!.length)
+  })
+
+  const held = parseProject({
+    ...starterProject('H'),
+    leadSeconds: 1,
+    tailSeconds: 1,
+    scenes: [
+      {
+        id: 'h',
+        kind: 'blocks',
+        minSeconds: 3,
+        caption: '',
+        blocks: [{ type: 'code', cps: 10, lang: 'ts', source: 'const a = 1' }],
+      },
+    ],
+  })
+
+  test('nothing has started during the lead, and nothing moves during the tail', () => {
+    const { host, player, timeline } = mount(held)
+    const typed = () =>
+      host.querySelector<HTMLElement>('[data-scene="h"]')!.shadowRoot!.querySelector('.typed')!
+        .textContent!
+
+    // Half a second in, still inside the hold: the scene is on its first frame,
+    // not drawn at a negative time.
+    player.frame(0.5)
+    expect(typed()).toHaveLength(0)
+
+    // And after everything is done it holds the last frame rather than running
+    // the scene past its own end.
+    player.frame(timeline.total - 0.1)
+    const last = typed()
+    player.frame(timeline.total - 0.5)
+    expect(typed(), 'the tail is one still frame').toBe(last)
+  })
+})
