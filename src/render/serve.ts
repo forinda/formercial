@@ -4,11 +4,13 @@
 // It replaces spawning `kick dev` on a free port, which booted Inertia, React,
 // SQLite, the editor and every unrelated module so that a driver had a page to
 // open. Four routes of node:http instead.
-import { createServer, type Server } from 'node:http'
-import { createReadStream } from 'node:fs'
+import { createServer } from 'node:http'
+import { createReadStream, realpathSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import { formatToken } from '@/core/render/render-project'
+import { isLocalRequest } from '@/middleware/local-only'
+import { APP_POLICY } from '@/middleware/project-page-csp'
 import { renderPage, type RenderPageData } from './html'
 
 /**
@@ -55,12 +57,32 @@ const typeOf = (path: string) => TYPES[path.slice(path.lastIndexOf('.')).toLower
  * come from someone else: `../../.ssh/id_rsa` has to be a 404 and not a file.
  * Resolved and compared, rather than checked for `..`, so an encoded or
  * doubled-up form cannot spell its way out either.
+ *
+ * Then again on the real path, because a project folder can contain a symlink
+ * and a link named `media/logo.png` resolves inside the folder by name while
+ * the bytes come from anywhere on the disk. The allowlist is applied to the
+ * real path too: a link may not borrow an extension either.
  */
 export function inside(root: string, path: string): string | undefined {
-  const full = resolve(root, path)
-  const rel = relative(resolve(root), full)
-  if (rel === '' || rel.startsWith('..') || rel.startsWith(`..${sep}`)) return undefined
-  return typeOf(full) ? full : undefined
+  const base = real(root)
+  const full = resolve(base, path)
+  if (!within(base, full) || !typeOf(full)) return undefined
+  const found = real(full)
+  return within(base, found) && typeOf(found) ? full : undefined
+}
+
+const within = (root: string, full: string) => {
+  const rel = relative(root, full)
+  return rel !== '' && !rel.startsWith('..') && !rel.startsWith(`..${sep}`)
+}
+
+/** The path with every link followed, or the path itself if it is not there. */
+const real = (path: string) => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return resolve(path)
+  }
 }
 
 export interface PageSource {
@@ -85,8 +107,21 @@ export async function servePage(
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     const send = (code: number, type: string, body: string) =>
-      res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }).end(body)
-    if (url.pathname === `/render/player.js`) return file(source.script, res)
+      res
+        .writeHead(code, {
+          'content-type': type,
+          'cache-control': 'no-store',
+          // What a project's own code may reach, the same policy the app sets
+          // on its pages: a trusted project's custom scenes are compiled with
+          // new Function and run with the page's privileges.
+          'content-security-policy': APP_POLICY,
+        })
+        .end(body)
+    // Only this machine, and only this page. The port is the OS's choice and
+    // the server lives as long as one render, but a page in the browser can
+    // resolve a name of its own to 127.0.0.1 and then read what answers there.
+    if (!isLocalRequest(req)) return send(403, 'text/plain', 'forbidden')
+    if (url.pathname === `/render/player.js`) return file(source.script, res, APP_POLICY)
     const page = url.pathname.match(/^\/p\/([^/]+)\/render\/([^/]+)$/)
     if (page) {
       if (page[1] !== slug) return send(404, 'text/plain', 'no such project')
@@ -117,17 +152,29 @@ export async function servePage(
   }
 }
 
+/**
+ * What a project's own files are served under: an origin of their own and
+ * nothing to reach from it. An SVG in a project can hold script, and nosniff
+ * keeps a file from being read as a type it did not claim. The same pair
+ * read-project-file.use-case.ts sends in the app.
+ */
+const FILE_POLICY = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+
 /** Stream a file, or 404 if it is not there. Streamed: a .glb can be large. */
-async function file(path: string, res: import('node:http').ServerResponse) {
+async function file(path: string, res: import('node:http').ServerResponse, policy = FILE_POLICY) {
   const found = await stat(path).catch(() => undefined)
   if (!found?.isFile()) {
-    res.writeHead(404, { 'content-type': 'text/plain' }).end('no such file')
+    res
+      .writeHead(404, { 'content-type': 'text/plain', 'content-security-policy': policy })
+      .end('no such file')
     return
   }
   res.writeHead(200, {
     'content-type': typeOf(path) ?? 'application/octet-stream',
     'content-length': String(found.size),
     'cache-control': 'no-store',
+    'content-security-policy': policy,
+    'x-content-type-options': 'nosniff',
   })
   createReadStream(path).pipe(res)
 }

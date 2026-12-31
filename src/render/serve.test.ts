@@ -1,7 +1,8 @@
 // @vitest-environment node
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { request } from 'node:http'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { parseProject, starterProject, type Format } from '@/core/project/project'
 import { embed, renderPage, type RenderPageData } from './html'
@@ -69,6 +70,16 @@ describe('what the project folder may serve', () => {
       expect(inside(root, path), path).toBeUndefined()
   })
 
+  test('nor through a link out of it, however the link is named', () => {
+    // A project folder can come from someone else, and a link resolves inside
+    // the folder by name while the bytes come from anywhere on the disk.
+    const secret = join(mkdtempSync(join(tmpdir(), 'formercial-else-')), 'id_rsa.png')
+    writeFileSync(secret, 'not yours')
+    mkdirSync(join(root, 'media'), { recursive: true })
+    symlinkSync(secret, join(root, 'media', 'logo.png'))
+    expect(inside(root, 'media/logo.png')).toBeUndefined()
+  })
+
   test('and nothing whose type the page has no use for', () => {
     // project.json is in the folder, and the page is handed the project already.
     expect(inside(root, 'id_rsa')).toBeUndefined()
@@ -118,6 +129,43 @@ describe('serving one project', () => {
     expect((await fetch(`${server.origin}/p/demo/file?path=..%2F..%2Fetc%2Fpasswd`)).status).toBe(
       404,
     )
+  })
+
+  test("what a project's own code may reach, and what its files may", async () => {
+    // Custom scenes are compiled with new Function and run with the page's
+    // privileges: the browser's policy is what narrows a trusted mistake.
+    const page = await fetch(`${server.origin}/p/demo/render/16x9`)
+    expect(page.headers.get('content-security-policy')).toContain("connect-src 'self'")
+    const js = await fetch(`${server.origin}/render/player.js`)
+    expect(js.headers.get('content-security-policy')).toContain("connect-src 'self'")
+    // A project's own files get an origin of their own and nothing to reach.
+    const png = await fetch(`${server.origin}/p/demo/file?path=media%2Fa.png`)
+    expect(png.headers.get('content-security-policy')).toContain('sandbox')
+    expect(png.headers.get('x-content-type-options')).toBe('nosniff')
+  })
+
+  test('nothing from a page that reached it under another name', async () => {
+    // The port is the OS's choice and the server lives as long as one render,
+    // but a page can resolve a name of its own to 127.0.0.1 and read what
+    // answers there.
+    // node:http, not fetch: a browser's fetch refuses to set Host, and a page
+    // that rebinds a name does not have to — the browser sends that name.
+    const status = await new Promise<number>((ok) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port: Number(new URL(server.origin).port),
+          path: '/p/demo/render/16x9',
+          headers: { host: 'rebind.example.test' },
+        },
+        (res) => {
+          res.resume()
+          ok(res.statusCode ?? 0)
+        },
+      )
+      req.end()
+    })
+    expect(status).toBe(403)
   })
 
   test('nothing for another project, another format, or another path', async () => {
