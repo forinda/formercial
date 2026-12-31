@@ -1,6 +1,7 @@
 // The built-in blocks. Each one builds its DOM once and returns a draw(local)
 // that sets everything from the scene's local time, so the same time always
 // draws the same frame.
+import { clamp, EASES, type Ease } from './ease'
 import type { z } from 'zod'
 import { checkPluginId } from '@/core/plugin-id'
 import { registerBlockSchema } from '@/core/project/project'
@@ -72,15 +73,71 @@ export const defineBlock = <T extends Block['type']>(spec: BlockDef<Of<T>> & { t
 
 const REVEAL = 0.4
 const DEFAULT_CPS = 34
-const clamp = (x: number) => Math.min(1, Math.max(0, x))
 
-/** Fade and lift in over REVEAL seconds from `at`. */
-export function reveal(el: HTMLElement, since: number) {
+/** Round for the DOM: enough places to be smooth, few enough to stay readable. */
+const dp = (x: number, places = 3) => Math.round(x * 10 ** places) / 10 ** places
+
+/**
+ * Fade and lift in over REVEAL seconds from `at`.
+ *
+ * `curve` eases the lift only. The fade stays cubic-out whatever it is, because
+ * `back` and `spring` leave 0..1 in the middle and an opacity above 1 is not a
+ * value: the overshoot belongs to the movement, which is what a settle is.
+ */
+export function reveal(el: HTMLElement, since: number, curve: Ease = 'out') {
   const r = clamp(since / REVEAL)
-  const eased = 1 - (1 - r) ** 3
-  el.style.opacity = String(Math.round(eased * 1000) / 1000)
-  el.style.transform =
-    r >= 1 ? '' : `translateY(calc(${Math.round((1 - eased) * 1000) / 1000} * 1.2 * var(--u)))`
+  const fade = EASES.out(r)
+  const move = EASES[curve](r)
+  el.style.opacity = String(dp(fade))
+  el.style.transform = r >= 1 ? '' : `translateY(calc(${dp(1 - move)} * 1.2 * var(--u)))`
+}
+
+/**
+ * Fade and drop away over REVEAL seconds from `out`, mirroring `reveal`.
+ *
+ * `stamp.until` was the only exit on the whole schema, and it was a one-frame
+ * `visibility: hidden` pop: content arrived gracefully and then vanished.
+ *
+ * Before `out` this does nothing, so whatever drew the block last stands. It
+ * writes the wrapper, which `reveal` also writes, and wins because it runs
+ * after it — by the time anything is leaving, the reveal is long since at rest
+ * and clearing the transform anyway.
+ *
+ * `drop` is off for a full-bleed block. Its wrapper holds a canvas positioned
+ * against the frame, and any transform on the wrapper makes the wrapper that
+ * canvas's containing block instead — a wrapper with no height of its own, so
+ * the canvas collapses and the 3D picture disappears on the exit's first frame
+ * rather than fading with it.
+ */
+export function exit(el: HTMLElement, since: number, drop = true) {
+  if (since <= 0) return
+  const gone = EASES.in(clamp(since / REVEAL))
+  el.style.opacity = String(dp(1 - gone))
+  if (drop) el.style.transform = `translateY(calc(${dp(gone)} * 1.2 * var(--u)))`
+}
+
+/**
+ * A slow, endless sway, so a block that has finished arriving is still alive.
+ *
+ * Eight block types had no motion at all past their entry fade, which in a
+ * typical lesson scene is the whole frame: the renderer emitted a byte-identical
+ * picture for seconds at a time and the result read as slides. This is a pure
+ * function of the scene's own time like everything else here, so frames can
+ * still be drawn in any order, which the segmented renderer depends on.
+ *
+ * It writes to an element that `reveal` never touches — the inner element where
+ * the wrapper is revealed, the wrapper where the children are — because both
+ * set `transform` and the last writer would win.
+ */
+export function drift(el: HTMLElement, since: number, amp: number, period: number) {
+  const y = amp * Math.sin((2 * Math.PI * Math.max(0, since)) / period)
+  el.style.transform = `translateY(calc(${dp(y, 4)} * var(--u)))`
+}
+
+/** The same idea as a scale: a held thing still breathing rather than frozen. */
+export function breathe(el: HTMLElement, since: number, amp: number, period: number) {
+  const k = 1 + amp * Math.sin((2 * Math.PI * Math.max(0, since)) / period)
+  el.style.transform = `scale(${dp(k, 4)})`
 }
 
 /**
@@ -187,7 +244,7 @@ export function arrayView(b: ArrayBlock, time: number) {
     const { start, end } = times[n]
     if (time < start) return
     const p = end > start ? clamp((time - start) / (end - start)) : 1
-    const eased = p * p * (3 - 2 * p)
+    const eased = EASES.inout(p)
     const arc = Math.sin(Math.PI * p)
     const moving = p < 1
     const at = (slot: number) => slots[slot] ?? null
@@ -305,7 +362,34 @@ export function stackView(b: StackBlock, time: number) {
   return { frames, note }
 }
 
-const SCROLL_SECONDS = 0.22
+/**
+ * How long the code view takes to move a row.
+ *
+ * It was 0.22 s, which at 30 fps moved a three-row jump about 15 px a frame:
+ * consecutive frames shared almost no text and the eye read it as a tear rather
+ * than a scroll — the single most-watched motion in a tutorial video.
+ *
+ * Length is only half of it. The scroll eased on cubic-out, whose steepest point
+ * is its first frame, so the jump began at full speed. `inout` starts from rest
+ * and peaks at half that gradient in the middle, which with the longer window
+ * takes the fastest frame of a scroll from about 13.6 rows a second to 3.9.
+ */
+const SCROLL_SECONDS = 0.38
+
+/** Scrolling eases from rest and settles, rather than starting at full tilt. */
+const scrolled = (x: number) => EASES.inout(clamp(x))
+
+/**
+ * How far through its scroll a step is, with the window never outrunning the
+ * step itself.
+ *
+ * A step shorter than SCROLL_SECONDS would otherwise end mid-glide, and the next
+ * step starts from where the last one was *aimed*, not where it got to: the view
+ * jumped at every step boundary of a quick sequence. Lengthening the window made
+ * that visible, so the window gives way to the step.
+ */
+const scrollAt = (time: number, start: number, end: number) =>
+  scrolled(end > start ? (time - start) / Math.min(SCROLL_SECONDS, end - start) : 1)
 const LANG_NAMES = {
   ts: 'TypeScript',
   js: 'JavaScript',
@@ -328,7 +412,7 @@ export function editorView(source: string, rows: number, cps: number, since: num
   let scroll = 0
   for (let k = rows; k < starts.length; k++) {
     const r = clamp((since - starts[k] / cps + SCROLL_SECONDS) / SCROLL_SECONDS)
-    scroll += 1 - (1 - r) ** 3
+    scroll += scrolled(r)
   }
   return {
     typed,
@@ -342,7 +426,7 @@ export function editorView(source: string, rows: number, cps: number, since: num
 type RunBlock = Of<'run'>
 type Fading = { text: string; opacity: number; going?: boolean }
 
-const ease = (x: number) => 1 - (1 - clamp(x)) ** 3
+const ease = (x: number) => EASES.out(clamp(x))
 
 /** Everything a run block shows at a time: a pure function of it, like the other step blocks. */
 /** A run block's tabs: the first is its `file` and `source`. */
@@ -408,7 +492,7 @@ export function runView(b: RunBlock, time: number) {
     }
     if (step.line !== undefined) {
       const from = target(line || step.line)
-      scroll = from + (target(step.line) - from) * ease((time - start) / SCROLL_SECONDS)
+      scroll = from + (target(step.line) - from) * scrollAt(time, start, end)
       line = step.line
     }
     if (step.ring && line) ring = { line, text: step.ring, p }
@@ -501,7 +585,7 @@ export function reviseView(b: ReviseBlock, time: number) {
     return Math.max(0, Math.min(lines[i].length - b.rows, line - 1 - Math.floor(b.rows / 2)))
   }
   const from = k ? focus(k - 1) : focus(0)
-  const scroll = from + (focus(k) - from) * ease((time - start) / SCROLL_SECONDS)
+  const scroll = from + (focus(k) - from) * scrollAt(time, start, end)
   const ring = b.steps[k].ring
   return {
     step: k,
@@ -811,7 +895,11 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
 .eyebrow { font-family: var(--mono); font-size: calc(1.25 * var(--u)); letter-spacing: .14em; text-transform: uppercase; color: var(--accent) }
 `,
     needs: (b) => (b.at ?? 0) + REVEAL,
-    mount: (root, b) => (root.append(el('div', 'eyebrow', esc(b.text))), () => {}),
+    mount(root, b) {
+      const line = el('div', 'eyebrow', esc(b.text))
+      root.append(line)
+      return (local) => drift(line, local - (b.at ?? 0), 0.05, 9)
+    },
   }),
   headline: defineBlock({
     type: 'headline',
@@ -826,14 +914,21 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
       const i = accent ? text.lastIndexOf(accent) : -1
       const html =
         i < 0 ? text : `${text.slice(0, i)}<em>${accent}</em>${text.slice(i + accent.length)}`
-      root.append(el('h2', 'headline', html))
-      return () => {}
+      const h = el('h2', 'headline', html)
+      root.append(h)
+      // The headline sways furthest and the text least, so the two read as
+      // parallax rather than as one slab moving.
+      return (local) => drift(h, local - (b.at ?? 0), 0.1, 7)
     },
   }),
   text: defineBlock({
     type: 'text',
     needs: (b) => (b.at ?? 0) + REVEAL,
-    mount: (root, b) => (root.append(el('p', 'text', esc(b.text))), () => {}),
+    mount(root, b) {
+      const para = el('p', 'text', esc(b.text))
+      root.append(para)
+      return (local) => drift(para, local - (b.at ?? 0), 0.06, 11)
+    },
   }),
   code: defineBlock({
     type: 'code',
@@ -1341,7 +1436,16 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
       const fit = fitOnce(box)
       return (local) => {
         fit()
-        lines.forEach((row, i) => reveal(row, local - (b.at ?? 0) - i * 0.5))
+        lines.forEach((row, i) => {
+          const since = local - (b.at ?? 0) - i * 0.5
+          reveal(row, since)
+          // Drawn in rather than just faded in: the line wipes from the left, so
+          // the connector arrives before the name it points at. The connector is
+          // part of the text the author wrote ("└ index.ts"), so this draws
+          // their characters rather than inventing guides of its own.
+          const w = EASES.out(clamp(since / REVEAL))
+          row.style.clipPath = w >= 1 ? '' : `inset(0 ${dp((1 - w) * 100, 2)}% 0 0)`
+        })
       }
     },
   }),
@@ -1377,7 +1481,8 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
         return card
       })
       root.append(box)
-      return (local) => cards.forEach((card, i) => reveal(card, local - (b.at ?? 0) - i * 0.3))
+      return (local) =>
+        cards.forEach((card, i) => reveal(card, local - (b.at ?? 0) - i * 0.3, 'back'))
     },
   }),
   chips: defineBlock({
@@ -1392,7 +1497,8 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
         return chip
       })
       root.append(box)
-      return (local) => chips.forEach((chip, i) => reveal(chip, local - (b.at ?? 0) - i * 0.3))
+      return (local) =>
+        chips.forEach((chip, i) => reveal(chip, local - (b.at ?? 0) - i * 0.3, 'back'))
     },
   }),
   icon: defineBlock({
@@ -1414,7 +1520,13 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
         return fig
       })
       root.append(box)
-      return (local) => items.forEach((fig, i) => reveal(fig, local - (b.at ?? 0) - i * 0.3))
+      return (local) => {
+        const since = local - (b.at ?? 0)
+        items.forEach((fig, i) => reveal(fig, since - i * 0.3, 'back'))
+        // The breath goes on the box, not the figures: those carry reveal's own
+        // transform, and a second writer would simply replace it.
+        breathe(box, since, 0.012, 5)
+      }
     },
   }),
   gif: defineBlock({
@@ -1504,18 +1616,33 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
           const { start, end } = times[i]
           const p = end > start ? clamp((local - start) / (end - start)) : local >= start ? 1 : 0
           const drawing = p > 0 && p < 1
+          // An item's own exit, mirroring a block's: what was drawn fades away
+          // instead of standing until the scene ends. A drawing that explains a
+          // thing in parts needs the earlier part gone before the next one.
+          const here = item.out == null ? 1 : 1 - EASES.in(clamp((local - item.out) / REVEAL))
           if (stroke) {
             const { path, fill, dots: moving, flow } = stroke
             const stroked = item as Extract<DoodleItem, { d: string }>
-            path.setAttribute('visibility', p > 0 && stroked.width > 0 ? 'visible' : 'hidden')
+            path.setAttribute(
+              'visibility',
+              p > 0 && stroked.width > 0 && here > 0 ? 'visible' : 'hidden',
+            )
+            path.setAttribute('opacity', String(dp(here)))
             path.setAttribute('stroke-dashoffset', String(Math.round((1 - p) * 10000) / 10000))
-            fill?.setAttribute('opacity', String(Math.round(p * stroked.fillOpacity * 1000) / 1000))
+            fill?.setAttribute(
+              'opacity',
+              String(Math.round(p * here * stroked.fillOpacity * 1000) / 1000),
+            )
             const length = path.getTotalLength?.() ?? 0
             if (drawing && stroked.width > 0 && length) tip = path.getPointAtLength(length * p)
             if (flow) {
               const since = local - (flow.at ?? end)
               moving.forEach((dot, n) => {
-                dot.setAttribute('visibility', since >= 0 && length ? 'visible' : 'hidden')
+                dot.setAttribute(
+                  'visibility',
+                  since >= 0 && length && here > 0 ? 'visible' : 'hidden',
+                )
+                dot.setAttribute('opacity', String(dp(here)))
                 if (since < 0 || !length) return
                 const along = (((n / flow.count) * length + since * flow.speed) % length) + length
                 const at = path.getPointAtLength(along % length)
@@ -1527,6 +1654,7 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
             const words = (item as Extract<DoodleItem, { text: string }>).text
             const shown = words.slice(0, Math.ceil(words.length * p))
             if (label.textContent !== shown) label.textContent = shown
+            label.setAttribute('opacity', String(dp(here)))
             if (drawing && 'x' in item) {
               const width = (label as SVGTextElement).getComputedTextLength?.() ?? 0
               tip = { x: item.x + width, y: item.y }
@@ -1596,7 +1724,7 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
       const fit = fitOnce(word)
       return (local) => {
         fit()
-        parts.forEach((p, i) => reveal(p, local - (b.at ?? 0) - i * 0.8))
+        parts.forEach((p, i) => reveal(p, local - (b.at ?? 0) - i * 0.8, 'back'))
       }
     },
   }),

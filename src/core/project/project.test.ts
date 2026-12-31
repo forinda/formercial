@@ -19,6 +19,25 @@ describe('parseProject', () => {
     expect(p.scenes[0]).toMatchObject({ minSeconds: 4, transition: 'fade', voice: 'tts' })
   })
 
+  test('a project written with a retired transition still opens', () => {
+    // break, shatter and crumble shipped and are in the changelog, so there are
+    // files with them in. The union refusing a name does not refuse one scene: it
+    // refuses the whole project, and the author is told their file is invalid.
+    const withTransition = (transition: string) =>
+      parseProject({
+        ...starterProject('D'),
+        scenes: [
+          { id: 's1', kind: 'blocks', caption: 'x', blocks: [], transition },
+          { id: 's2', kind: 'blocks', caption: 'y', blocks: [] },
+        ],
+      })
+    for (const gone of ['break', 'shatter', 'crumble'])
+      expect(withTransition(gone).scenes[0].transition, gone).toBe('fade')
+    // And a name that never existed is still refused, rather than quietly faded.
+    expect(() => withTransition('explode')).toThrow(ProjectError)
+    expect(withTransition('blinds').scenes[0].transition).toBe('blinds')
+  })
+
   test('rejects duplicate scene ids with the path', () => {
     const s = { id: 's1', kind: 'blocks', caption: 'x', blocks: [] }
     expect(() => parseProject({ ...starterProject('D'), scenes: [s, s] })).toThrow(/scenes\.1\.id/)

@@ -286,6 +286,26 @@ describe('doodle block', () => {
     expect(root.querySelector('text')!.textContent).toBe('abcd')
   })
 
+  test('an item with an exit fades away, and is not left standing', () => {
+    // The strict schemas accept `out` on an item; before this nothing read it,
+    // so a drawing that explains a thing in parts kept every part on screen.
+    const { host, player } = mount(
+      doodle([
+        { d: 'M0 0 H10', seconds: 1, out: 2 },
+        { text: 'gone', x: 0, y: 0, seconds: 1, out: 2 },
+      ]),
+    )
+    const root = parts(host)
+    player.frame(1.5)
+    expect(root.querySelector('path[pathLength]')!.getAttribute('opacity')).toBe('1')
+    expect(root.querySelector('text')!.getAttribute('opacity')).toBe('1')
+    player.frame(2.5)
+    expect(Number(root.querySelector('path[pathLength]')!.getAttribute('opacity'))).toBe(0)
+    expect(Number(root.querySelector('text')!.getAttribute('opacity'))).toBe(0)
+    // Hidden as well as transparent, so nothing of it is hit-tested or drawn.
+    expect(root.querySelector('path[pathLength]')!.getAttribute('visibility')).toBe('hidden')
+  })
+
   test('only a mono label gets the mono font', () => {
     const { host } = mount(
       doodle([
@@ -388,17 +408,15 @@ describe('transitions', () => {
     b: host.querySelector<HTMLElement>('[data-scene="b"]')!,
   })
 
-  test('a break keeps the old scene on top until it has gone', () => {
-    const { host, player, timeline } = mount(two('shatter'))
+  test('a flip keeps the old scene on top until it has turned away', () => {
+    const { host, player, timeline } = mount(two('flip'))
     player.frame(timeline.scenes[1].start + 0.2)
     const { a, b } = scenesOf(host)
     expect(a.style.visibility).toBe('visible')
     expect(Number(a.style.zIndex)).toBeGreaterThan(Number(b.style.zIndex))
-    expect(host.querySelector('.fm-edges path')!.getAttribute('d')).toContain('M')
     player.frame(timeline.scenes[1].start + 1.5)
     expect(a.style.visibility).toBe('hidden')
     expect(b.style.clipPath).toBe('')
-    expect(host.querySelector('.fm-edges path')!.getAttribute('d')).toBe('')
   })
 
   test('a reveal keeps the new scene on top, and clears its clip when done', () => {
@@ -419,9 +437,9 @@ describe('transitions', () => {
     expect(scenesOf(host).a.style.visibility).toBe('hidden')
   })
 
-  test('the first scene has nothing to break from, and just appears', () => {
+  test('the first scene has nothing to turn away from, and just appears', () => {
     const p = project([
-      { id: 'a', kind: 'blocks', minSeconds: 2, caption: '', transition: 'shatter', blocks: [] },
+      { id: 'a', kind: 'blocks', minSeconds: 2, caption: '', transition: 'flip', blocks: [] },
     ])
     const { host, player } = mount(p)
     player.frame(0.1)
@@ -430,8 +448,8 @@ describe('transitions', () => {
   })
 
   test('the same moment draws the same frame, whatever came before', () => {
-    const a = mount(two('crumble'))
-    const b = mount(two('crumble'))
+    const a = mount(two('blinds'))
+    const b = mount(two('blinds'))
     const at = a.timeline.scenes[1].start + 0.4
     a.player.frame(at)
     b.player.frame(9)
@@ -625,6 +643,12 @@ describe('a block that reveals its own contents is not revealed twice', () => {
     const cards = wrappers.find((w) => w.querySelector('.card'))!
     const headline = wrappers.find((w) => !w.querySelector('.card'))!
 
+    // Mid-reveal the plain block is part-way through, on cubic-out and no other
+    // curve: REVEAL is 0.4, so at t=0.15 the fraction is 0.375 and the opacity
+    // is 1 - (1 - 0.375)^3, rounded to three places. Pinned because the shared
+    // easing module's one condition is that reveal keeps this curve — without
+    // the number here, swapping it for a gentler one passes every test.
+    expect(headline.style.opacity).toBe('0.756')
     // Mid-reveal the plain block is part-way through; the cards wrapper is untouched.
     expect(Number(headline.style.opacity)).toBeGreaterThan(0)
     expect(Number(headline.style.opacity)).toBeLessThan(1)
@@ -635,5 +659,418 @@ describe('a block that reveals its own contents is not revealed twice', () => {
     const first = cards.querySelector<HTMLElement>('.card')!
     expect(Number(first.style.opacity)).toBeGreaterThan(0)
     expect(Number(first.style.opacity)).toBeLessThan(1)
+  })
+})
+
+describe('blocks keep moving after they have arrived', () => {
+  const still = project([
+    {
+      id: 'q',
+      kind: 'blocks',
+      minSeconds: 8,
+      caption: '',
+      blocks: [
+        { type: 'eyebrow', text: 'Chapter one' },
+        { type: 'headline', text: 'One schema.' },
+        { type: 'text', text: 'Two readers.' },
+        { type: 'cards', items: [{ title: 'One' }, { title: 'Two' }] },
+      ],
+    },
+  ])
+  const shot = (host: HTMLElement) =>
+    host.querySelector<HTMLElement>('[data-scene="q"]')!.shadowRoot!.innerHTML
+
+  test('a frame seconds after the reveal is not the frame before it', () => {
+    // The complaint this answers: eight block types had nothing but their entry
+    // fade, so a lesson scene emitted a byte-identical picture for seconds at a
+    // time and read as slides.
+    const { host, player } = mount(still)
+    player.frame(3)
+    const a = shot(host)
+    player.frame(5.5)
+    expect(shot(host), 'the scene is frozen between 3 s and 5.5 s').not.toBe(a)
+  })
+
+  test('and the motion is still a pure function of the time', () => {
+    // Segmented rendering draws frame ranges in parallel, so a frame must not
+    // depend on which frame was drawn before it.
+    const { host, player } = mount(still)
+    player.frame(5.5)
+    const first = shot(host)
+    player.frame(1)
+    player.frame(9)
+    player.frame(5.5)
+    expect(shot(host)).toBe(first)
+  })
+
+  test('a card lands with weight: it passes its place and comes back', () => {
+    const { host, player } = mount(still)
+    // `back` overshoots, so mid-entry the lift is negative — past where the card
+    // comes to rest — which cubic-out never is.
+    const lifts = [0.2, 0.25, 0.3, 0.35].map((t) => {
+      player.frame(t)
+      const card = host
+        .querySelector<HTMLElement>('[data-scene="q"]')!
+        .shadowRoot!.querySelector<HTMLElement>('.card')!
+      return Number(/translateY\(calc\((-?[\d.]+)/.exec(card.style.transform)?.[1] ?? NaN)
+    })
+    expect(
+      lifts.some((y) => y < 0),
+      `lifts were ${lifts.join(', ')}`,
+    ).toBe(true)
+  })
+})
+
+describe('a tree draws itself in', () => {
+  const tree = project([
+    {
+      id: 'tr',
+      kind: 'blocks',
+      minSeconds: 6,
+      caption: '',
+      blocks: [{ type: 'tree', lines: ['src/', '└ index.ts'] }],
+    },
+  ])
+
+  test('each row wipes from the left, then is left alone', () => {
+    const { host, player } = mount(tree)
+    const rows = () => [
+      ...host
+        .querySelector<HTMLElement>('[data-scene="tr"]')!
+        .shadowRoot!.querySelectorAll<HTMLElement>('.tree > div'),
+    ]
+    player.frame(0.2)
+    const [first, second] = rows()
+    // The first row is part-drawn; the second has not started, since it waits
+    // half a second behind.
+    expect(first!.style.clipPath).toMatch(/^inset\(0 [\d.]+% 0 0\)$/)
+    expect(second!.style.clipPath).toBe('inset(0 100% 0 0)')
+    // Once drawn, the clip is removed rather than left at 0 %, so nothing is
+    // clipping the row for the rest of the scene.
+    player.frame(3)
+    expect(rows().map((r) => r.style.clipPath)).toEqual(['', ''])
+  })
+})
+
+describe('a block can leave, not just arrive', () => {
+  const leaving = (out?: number) =>
+    project([
+      {
+        id: 'o',
+        kind: 'blocks',
+        minSeconds: 8,
+        caption: '',
+        blocks: [{ type: 'text', text: 'Gone by the end.', ...(out != null ? { out } : {}) }],
+      },
+    ])
+  const wrap = (host: HTMLElement) =>
+    host
+      .querySelector<HTMLElement>('[data-scene="o"]')!
+      .shadowRoot!.querySelector<HTMLElement>('.block')!
+
+  test('it fades and drops from its own out time', () => {
+    const { host, player } = mount(leaving(3))
+    player.frame(2.9)
+    expect(wrap(host).style.opacity, 'nothing before out').toBe('1')
+
+    player.frame(3.2)
+    const half = wrap(host)
+    expect(Number(half.style.opacity)).toBeGreaterThan(0)
+    expect(Number(half.style.opacity)).toBeLessThan(1)
+    // Dropping away, which is the mirror of the lift it arrived on.
+    expect(half.style.transform).toMatch(/translateY\(calc\(0\.[\d]+ \* 1\.2/)
+
+    player.frame(4)
+    expect(wrap(host).style.opacity, 'gone once the exit is done').toBe('0')
+  })
+
+  test('without out, nothing leaves', () => {
+    const { host, player } = mount(leaving())
+    player.frame(7.5)
+    expect(wrap(host).style.opacity).toBe('1')
+  })
+
+  test('out does not lengthen the scene', () => {
+    // The issue's constraint: sceneNeeds covers what a block needs to arrive.
+    // An exit is the author saying it should be gone by then, not that the
+    // scene owes it more time — otherwise every scene silently grows.
+    const [withOut] = leaving(30).scenes
+    const [without] = leaving().scenes
+    expect(sceneNeeds(withOut!)).toBe(sceneNeeds(without!))
+  })
+})
+
+describe('the code view scrolls rather than tears', () => {
+  const source = Array.from({ length: 12 }, (_, i) => `line ${i}`).join('\n')
+  const scrollAt = (t: number) => editorView(source, 4, 6, t).scroll
+
+  test('no frame of a scroll jumps far enough to read as a tear', () => {
+    // The complaint: at 30 fps a three-row jump moved about 15 px a frame, so
+    // consecutive frames shared almost no text. Measured as rows moved between
+    // consecutive frames, the worst frame was 0.316 and is now 0.131. The bar
+    // sits between the two, so putting back either the old 0.22 s window (0.225)
+    // or the old cubic-out curve (0.223) fails this on its own.
+    let peak = 0
+    let prev = scrollAt(0)
+    for (let f = 1; f <= 30 * 20; f++) {
+      const now = scrollAt(f / 30)
+      peak = Math.max(peak, Math.abs(now - prev))
+      prev = now
+    }
+    expect(peak, `worst frame moved ${peak.toFixed(4)} rows`).toBeLessThan(0.2)
+  })
+
+  test('and still arrives: slower is not the same as not moving', () => {
+    const end = editorView(source, 4, 6, 100)
+    expect(end.scroll).toBe(end.lines - 4)
+    expect(scrollAt(20)).toBeGreaterThan(0)
+  })
+})
+
+describe('a transition longer than the scenes it sits between', () => {
+  // The first scene is a second long — a headline needs only its reveal, so
+  // minSeconds decides it. The second asks for a five-second fade, longer than
+  // that scene can give.
+  const long = project([
+    {
+      id: 'p',
+      kind: 'blocks',
+      minSeconds: 1,
+      caption: '',
+      blocks: [{ type: 'headline', text: 'Before' }],
+    },
+    {
+      id: 'n',
+      kind: 'blocks',
+      minSeconds: 4,
+      caption: '',
+      transition: 'fade',
+      transitionSeconds: 5,
+      blocks: [{ type: 'text', text: 'After' }],
+    },
+  ])
+  const under = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-scene="p"]')!
+
+  test('is cut to what the shorter of them can give', () => {
+    const { host, player, timeline } = mount(long)
+    const start = timeline.scenes[1]!.start
+    // However long the engine made that scene, the five seconds asked for are
+    // longer, which is the case this is about.
+    const leaving = timeline.scenes[0]!.length
+    expect(leaving).toBeLessThan(5)
+
+    // Still crossing, a third of the way through it.
+    player.frame(start + leaving * 0.3)
+    expect(under(host).style.visibility).toBe('visible')
+
+    // And done once that scene's own length is up, rather than running five
+    // seconds and drawing it past its end — where a looping GIF or the blinking
+    // caret lands on a phase it has nowhere else.
+    player.frame(start + leaving * 1.05)
+    expect(under(host).style.visibility).toBe('hidden')
+  })
+
+  test('a transition that fits is left alone', () => {
+    const [, second] = long.scenes
+    const fits = project([long.scenes[0]!, { ...second!, transitionSeconds: 0.5 }])
+    const { host, player, timeline } = mount(fits)
+    const start = timeline.scenes[1]!.start
+    player.frame(start + 0.3)
+    expect(under(host).style.visibility, 'still crossing at 0.3 of 0.5').toBe('visible')
+    player.frame(start + 0.6)
+    expect(under(host).style.visibility, 'and done at 0.6').toBe('hidden')
+  })
+})
+
+describe('a Look can carry a mask and a filter', () => {
+  // Only `filter` is asserted here, because only `filter` has a user yet: the
+  // flip is lit with one. `mask` is applied by the same two lines, and the first
+  // feathered wipe is what will hold it down.
+  test('a filter reaches the element', () => {
+    // The fields are only worth having if place() writes them, and place()
+    // builds the whole style string at once — easy to add a field to the type
+    // and forget the line that applies it.
+    const flipped = project([
+      {
+        id: 'one',
+        kind: 'blocks',
+        minSeconds: 2,
+        caption: '',
+        blocks: [{ type: 'text', text: 'A' }],
+      },
+      {
+        id: 'two',
+        kind: 'blocks',
+        minSeconds: 2,
+        caption: '',
+        transition: 'flip',
+        blocks: [{ type: 'text', text: 'B' }],
+      },
+    ])
+    const { host, player, timeline } = mount(flipped)
+    player.frame(timeline.scenes[1]!.start + 0.1)
+    const style = host.querySelector<HTMLElement>('[data-scene="one"]')!.getAttribute('style')!
+    expect(style).toMatch(/filter: brightness\(/)
+  })
+})
+
+describe('the hold at each end is a held frame', () => {
+  test('a scene is never handed a time outside its own length', () => {
+    // No built-in block can show this: every one of them clamps the time it is
+    // given before using it. A custom scene is handed the number raw, which is
+    // what makes the contract observable — and a project's own code is exactly
+    // what must not be handed a negative time or one past the end.
+    const reporting = parseProject({
+      ...starterProject('H'),
+      leadSeconds: 1,
+      tailSeconds: 1,
+      scenes: [
+        {
+          id: 'c',
+          kind: 'custom',
+          caption: '',
+          minSeconds: 2,
+          html: '<p id="n"></p>',
+          script:
+            'export function draw(t, ctx) { ctx.root.getElementById("n").textContent = String(Math.round(t * 100) / 100) }',
+        },
+      ],
+    })
+    const { host, player, timeline } = mount(reporting)
+    const shown = () =>
+      Number(
+        host.querySelector<HTMLElement>('[data-scene="c"]')!.shadowRoot!.getElementById('n')!
+          .textContent,
+      )
+
+    player.frame(0.5)
+    expect(shown(), 'inside the lead').toBe(0)
+    player.frame(timeline.total - 0.2)
+    expect(shown(), 'inside the tail').toBe(timeline.scenes[0]!.length)
+  })
+
+  const held = parseProject({
+    ...starterProject('H'),
+    leadSeconds: 1,
+    tailSeconds: 1,
+    scenes: [
+      {
+        id: 'h',
+        kind: 'blocks',
+        minSeconds: 3,
+        caption: '',
+        blocks: [{ type: 'code', cps: 10, lang: 'ts', source: 'const a = 1' }],
+      },
+    ],
+  })
+
+  test('nothing has started during the lead, and nothing moves during the tail', () => {
+    const { host, player, timeline } = mount(held)
+    const typed = () =>
+      host.querySelector<HTMLElement>('[data-scene="h"]')!.shadowRoot!.querySelector('.typed')!
+        .textContent!
+
+    // Half a second in, still inside the hold: the scene is on its first frame,
+    // not drawn at a negative time.
+    player.frame(0.5)
+    expect(typed()).toHaveLength(0)
+
+    // And after everything is done it holds the last frame rather than running
+    // the scene past its own end.
+    player.frame(timeline.total - 0.1)
+    const last = typed()
+    player.frame(timeline.total - 0.5)
+    expect(typed(), 'the tail is one still frame').toBe(last)
+  })
+})
+
+describe('a block whose exit is written before its entry', () => {
+  test('it is no exit at all, rather than the block showing early', () => {
+    // `exit` writes the wrapper after `reveal`, so an `out` before `at` undid the
+    // entry: the block appeared, at the opacity its exit had reached, before it
+    // was ever meant to be seen.
+    const { host, player } = mount(
+      project([
+        {
+          id: 'e',
+          kind: 'blocks',
+          minSeconds: 6,
+          caption: '',
+          blocks: [{ type: 'text', text: 'Late', at: 3, out: 1 }],
+        },
+      ]),
+    )
+    player.frame(1.1)
+    const root = host.querySelector<HTMLElement>('[data-scene="e"]')!.shadowRoot!
+    const wrap = root.querySelector<HTMLElement>('.block')!
+    expect(Number(wrap.style.opacity)).toBe(0)
+    // And it still arrives when it said it would.
+    player.frame(3.4)
+    expect(Number(wrap.style.opacity)).toBeGreaterThan(0.5)
+  })
+})
+
+describe('a block that fills the frame', () => {
+  const sceneWith = (...blocks: unknown[]) => [
+    { id: 'b', kind: 'blocks', caption: '', spoken: '', blocks },
+  ]
+
+  test('it is mounted outside the stack that gets zoomed down', () => {
+    const { host, player } = mount(
+      project(
+        sceneWith(
+          { type: 'stage3d', actors: [], timeline: [] },
+          { type: 'headline', text: 'Over the top of it' },
+        ),
+      ),
+    )
+    player.frame(0)
+    const root = host.querySelector<HTMLElement>('[data-scene="b"]')!.shadowRoot!
+    const canvas = root.querySelector('canvas')!
+    const stack = root.querySelector<HTMLElement>('.stack')!
+
+    // The stack is what a scene with more than fits is zoomed down by, and a
+    // canvas meant to fill the frame cannot be zoomed with it: scaled down it
+    // leaves a gap at the right and bottom, exactly when a sibling overflows.
+    expect(stack.contains(canvas)).toBe(false)
+    expect(root.querySelector<HTMLElement>('.scene')!.contains(canvas)).toBe(true)
+    // The ordinary block still goes in the stack, which is what lays it out.
+    expect(stack.textContent).toContain('Over the top of it')
+  })
+
+  test('its exit fades it without transforming its wrapper', () => {
+    // A transform on the wrapper makes the wrapper the canvas's containing
+    // block, and the wrapper has no height of its own: the 3D picture would
+    // collapse to nothing on the exit's first frame instead of fading with it.
+    const { host, player } = mount(
+      project(sceneWith({ type: 'stage3d', actors: [], timeline: [], out: 1 })),
+    )
+    player.frame(1.2)
+    const root = host.querySelector<HTMLElement>('[data-scene="b"]')!.shadowRoot!
+    const wrap = root.querySelector<HTMLElement>('.scene > .block')!
+    expect(Number(wrap.style.opacity)).toBeLessThan(1)
+    expect(wrap.style.transform).toBe('')
+  })
+
+  test('a frame before the exit is drawn without it, whatever was drawn last', () => {
+    // Nothing rewrites these wrappers each frame — reveal is skipped for a block
+    // that fills the frame — so without a reset the exit's opacity stayed on.
+    // The renderer draws the last frame first to fit the scene, so an earlier
+    // frame after a later one is the ordinary path.
+    const { host, player } = mount(
+      project(sceneWith({ type: 'stage3d', actors: [], timeline: [], out: 1 })),
+    )
+    player.frame(3)
+    player.frame(0.5)
+    const root = host.querySelector<HTMLElement>('[data-scene="b"]')!.shadowRoot!
+    const wrap = root.querySelector<HTMLElement>('.scene > .block')!
+    expect(wrap.style.opacity === '' || Number(wrap.style.opacity) === 1).toBe(true)
+  })
+
+  test('an ordinary block is still in the stack', () => {
+    const { host, player } = mount(project(sceneWith({ type: 'headline', text: 'Hello' })))
+    player.frame(0)
+    const root = host.querySelector<HTMLElement>('[data-scene="b"]')!.shadowRoot!
+    expect(root.querySelector<HTMLElement>('.stack')!.childElementCount).toBe(1)
   })
 })

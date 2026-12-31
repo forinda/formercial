@@ -88,9 +88,6 @@ Under **Project**:
 | **iris** | The new scene opens from the center. |
 | **flip** | The picture turns over like a card. |
 | **blinds** | Strips open across the screen. |
-| **break** | The old scene cracks down the middle, and the halves pull apart. |
-| **shatter** | The old scene breaks like glass. |
-| **crumble** | The old scene falls away in pieces, from the bottom up. |
 
-In **break**, **shatter** and **crumble**, the old scene is cut away to show the new one. The picture stays where it is inside each piece, which keeps them fast to render, and the pieces' edges are drawn so they show even when two scenes share a background. On the very first scene there's nothing to break from, so those and **flip** just show it. The `showcase` preset has a scene for each.
+On the very first scene there is no old picture for **flip** to turn away from, so it just shows the scene. The `showcase` preset has a scene for each transition.
 

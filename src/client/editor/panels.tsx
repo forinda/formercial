@@ -57,6 +57,12 @@ export function ThemePanel({
   onFontsChanged(): void
 }) {
   const { theme } = project
+  // Word times come from the voice that said the words, and only the generated
+  // one reports them. A scene with no caption of its own draws none either way,
+  // so it has nothing to fall back.
+  const recorded = project.scenes
+    .filter((s) => s.voice === 'recording' && s.caption.trim())
+    .map((s) => s.id)
   const [error, setError] = useState('')
   const [fetching, setFetching] = useState('')
   const [link, setLink] = useState('')
@@ -302,6 +308,18 @@ export function ThemePanel({
             Light each word as it's said
           </Label>
         </div>
+      )}
+      {project.captions && project.captionStyle === 'words' && recorded.length > 0 && (
+        // Word times come from the voice that said the words, and only the
+        // generated one reports them. Without this the two caption behaviours
+        // sit in one video with nothing said about it, and the author finds out
+        // by watching the render.
+        <p className="text-[12px] leading-snug text-amber-600 dark:text-amber-500">
+          {recorded.length === 1 ? 'Scene' : 'Scenes'} {recorded.join(', ')}{' '}
+          {recorded.length === 1 ? 'is' : 'are'} set to your own recording, and a recording carries
+          no word times: where one is used, {recorded.length === 1 ? 'it falls' : 'they fall'} back
+          to captions split by the clock.
+        </p>
       )}
       <Field id="p-voice" label="Voice (edge-tts name)">
         <Input

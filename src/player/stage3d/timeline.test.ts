@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'vitest'
-import { parseProject } from '@/core/project/project'
+import { parseProject, Stage3dCameraFieldSchema } from '@/core/project/project'
 import {
+  cameraOf,
   clipProblem,
   stage3dLength,
   stageAt,
   stageProblems,
   WALK_STRIDE,
+  withContinuedCameras,
   type Stage3d,
 } from './timeline'
 
@@ -227,5 +229,158 @@ describe('stage3d timeline', () => {
   test('refuses a misspelled field, so a mistake is not silently ignored', () => {
     expect(() => block([{ kind: 'box', id: 'b', size: [1, 1, 1], colour: '#fff' }])).toThrow()
     expect(() => block([person], [{ at: 0, actor: 'a', mvoe: [1, 0, 0] }])).toThrow()
+  })
+})
+
+describe('the camera field the editor validates against', () => {
+  test('it takes a pose or "continue", like the project schema does', () => {
+    // The editor's field had the pose-only schema while its label offered
+    // "continue": typing what the label said was refused, and the camera never
+    // changed.
+    expect(Stage3dCameraFieldSchema.safeParse('continue').success).toBe(true)
+    expect(Stage3dCameraFieldSchema.safeParse({ view: 'perspective' }).success).toBe(true)
+    expect(Stage3dCameraFieldSchema.safeParse('carry on').success).toBe(false)
+    expect(Stage3dCameraFieldSchema.safeParse({ view: 'fisheye' }).success).toBe(false)
+  })
+})
+
+describe('a camera that continues from the last one', () => {
+  /** Two 3D scenes, the second asking to carry on from the first. */
+  const pair = (second: unknown) =>
+    parseProject({
+      version: 1,
+      name: 'x',
+      formats: ['16:9'],
+      voice: { tts: 'en-US-AvaNeural', rate: '+0%' },
+      theme: {
+        colors: {
+          bg: '#000',
+          panel: '#000',
+          line: '#000',
+          fg: '#fff',
+          muted: '#fff',
+          accent: '#fff',
+          good: '#fff',
+          bad: '#fff',
+        },
+        fonts: { display: 'A', body: 'B', mono: 'C' },
+      },
+      scenes: [
+        {
+          id: 'one',
+          kind: 'blocks',
+          caption: '',
+          blocks: [
+            {
+              type: 'stage3d',
+              actors: [person],
+              // The camera pushes in and ends somewhere nobody would guess.
+              timeline: [
+                { at: 0, actor: 'camera', seconds: 1, move: [8, 6, 9], target: [1, 2, 3], size: 9 },
+              ],
+              camera: { view: 'perspective', position: [21, 21, 25], tallZoom: 1.4 },
+            },
+          ],
+        },
+        {
+          id: 'two',
+          kind: 'blocks',
+          caption: '',
+          blocks: [{ type: 'stage3d', actors: [person], camera: second }],
+        },
+      ],
+    })
+
+  const cameras = (p: ReturnType<typeof pair>) =>
+    p.scenes.map((s) => {
+      if (s.kind !== 'blocks') throw new Error('not blocks')
+      return cameraOf(s.blocks[0] as Stage3d)
+    })
+
+  test('it starts exactly where the one before it stopped', () => {
+    const [first, second] = cameras(withContinuedCameras(pair('continue')))
+    const end = stageAt(
+      { ...(pair('continue').scenes[0] as { blocks: Stage3d[] }).blocks[0]! },
+      stage3dLength((pair('continue').scenes[0] as { blocks: Stage3d[] }).blocks[0]!),
+    ).camera
+
+    expect(second!.position).toEqual(end.position)
+    expect(second!.target).toEqual(end.target)
+    expect(second!.size).toBe(end.size)
+    // Not where the first scene began — that is the whole point.
+    expect(second!.position).not.toEqual(first!.position)
+
+    // The lens continues too: a cut from isometric to perspective is no match
+    // however well the position lines up.
+    expect(second!.view).toBe('perspective')
+    expect(second!.tallZoom).toBe(1.4)
+  })
+
+  test('a camera that says nothing is left alone', () => {
+    const plain = { view: 'isometric', position: [1, 2, 3] }
+    const [, second] = cameras(withContinuedCameras(pair(plain)))
+    expect(second!.position).toEqual([1, 2, 3])
+  })
+
+  test('the first 3D scene has nothing to continue from, so it keeps its own', () => {
+    const first = pair('continue')
+    const resolved = withContinuedCameras({
+      ...first,
+      scenes: [first.scenes[1]!, first.scenes[0]!],
+    })
+    const [leading] = cameras(resolved)
+    // Asking to continue with nothing before it falls back to the default pose
+    // rather than failing the render.
+    expect(leading!.position).toEqual([21, 21, 25])
+  })
+})
+
+describe('the light around a 3D scene', () => {
+  const world = (w: unknown) =>
+    parseProject({
+      version: 1,
+      name: 'x',
+      formats: ['16:9'],
+      voice: { tts: 'en-US-AvaNeural', rate: '+0%' },
+      theme: {
+        colors: {
+          bg: '#000',
+          panel: '#000',
+          line: '#000',
+          fg: '#fff',
+          muted: '#fff',
+          accent: '#fff',
+          good: '#fff',
+          bad: '#fff',
+        },
+        fonts: { display: 'A', body: 'B', mono: 'C' },
+      },
+      scenes: [
+        {
+          id: 's',
+          kind: 'blocks',
+          caption: '',
+          blocks: [{ type: 'stage3d', actors: [person], timeline: [], world: w }],
+        },
+      ],
+    })
+
+  test('an HDRI in the project is accepted, .hdr or .exr', () => {
+    expect(() => world({ env: 'media/sky.hdr' })).not.toThrow()
+    expect(() => world({ env: 'media/sky.exr' })).not.toThrow()
+  })
+
+  test('anything else is refused, and says what it wanted', () => {
+    expect(() => world({ env: 'media/sky.png' })).toThrow(/\.hdr or \.exr/)
+    expect(() => world({ env: 'sky.hdr' })).toThrow(/under media\//)
+    expect(() => world({ env: 'media/../../etc/passwd.hdr' })).toThrow(/stays inside media/)
+  })
+
+  test('no HDRI is the usual case, and still lights the scene', () => {
+    // The built-in room stands in: a PBR material with nothing around it reads
+    // black in its metal and reflects nothing at all.
+    const scene = world({}).scenes[0]
+    if (scene.kind !== 'blocks') throw new Error('not blocks')
+    expect((scene.blocks[0] as Stage3d).world.env).toBeUndefined()
   })
 })

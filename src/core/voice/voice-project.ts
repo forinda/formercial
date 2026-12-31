@@ -3,6 +3,7 @@
 import { mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { probeSeconds } from '@/core/media/media'
+import { measureGain, measureTrim } from '@/core/media/silence'
 import type { Project, Scene } from '@/core/project/project'
 import type { Clip, Word } from '@/core/project/timeline'
 import { withWorkdir } from '@/core/storage/workdir'
@@ -21,11 +22,27 @@ async function readMade(ws: Workspace, slug: string): Promise<Made> {
   return bytes ? JSON.parse(new TextDecoder().decode(bytes)) : {}
 }
 
-async function probeStored(ws: Workspace, slug: string, path: string): Promise<number> {
-  return withWorkdir(ws, slug, [path], async (dir) => ({
-    result: await probeSeconds(join(dir, path)),
-    outputs: [],
-  }))
+/** A recording as the timeline should see it: its speech, without the dead air at each end. */
+async function recordedClip(ws: Workspace, slug: string, path: string): Promise<Clip> {
+  return withWorkdir(ws, slug, [path], async (dir) => {
+    const file = join(dir, path)
+    const seconds = await probeSeconds(file)
+    const trim = await measureTrim(file, seconds)
+    const whole = trim.start === 0 && trim.end === seconds
+    // A recording's level is the microphone's and the room's; the synthetic
+    // voice's is always the same. Measured here, the two arrive at one level
+    // and the music ducks by the same amount under either.
+    const gain = await measureGain(file, seconds)
+    return {
+      result: {
+        path,
+        seconds: whole ? seconds : Number((trim.end - trim.start).toFixed(3)),
+        ...(whole ? {} : { trim }),
+        ...(gain === undefined ? {} : { gain }),
+      },
+      outputs: [],
+    }
+  })
 }
 
 /** The clips that exist now, without making any. */
@@ -38,10 +55,9 @@ export async function clipLengths(
   const out: Record<string, Clip | undefined> = {}
   for (const scene of project.scenes) {
     if (scene.voice === 'recording' && (await ws.stat(slug, recordingPath(scene.id)))) {
-      out[scene.id] = {
-        path: recordingPath(scene.id),
-        seconds: await probeStored(ws, slug, recordingPath(scene.id)),
-      }
+      // A take's length was its whole probed duration, so the moment between
+      // pressing record and speaking pushed this scene and every scene after it.
+      out[scene.id] = await recordedClip(ws, slug, recordingPath(scene.id))
     } else if (
       scene.spoken.trim() &&
       made[scene.id]?.stamp === stampOf(project, scene) &&
@@ -53,7 +69,28 @@ export async function clipLengths(
         : { path: ttsPath(scene.id), seconds }
     }
   }
-  return out
+  return withSceneGain(project, out)
+}
+
+/**
+ * What each scene asks for, on top of what its clip measured, so a deliberate
+ * change survives the levelling instead of fighting it.
+ *
+ * Applied once per clip, to each path's own clips: `clipLengths` levels what it
+ * read from disk, and `voiceProject` levels only what it just generated. Over
+ * the merged set it would be applied twice to everything that already existed.
+ */
+function withSceneGain(
+  project: Project,
+  clips: Record<string, Clip | undefined>,
+): Record<string, Clip | undefined> {
+  for (const scene of project.scenes) {
+    const clip = clips[scene.id]
+    if (!clip || !scene.gain) continue
+    const gain = Math.round(((clip.gain ?? 0) + scene.gain) * 10) / 10
+    clips[scene.id] = gain ? { ...clip, gain } : { ...clip, gain: undefined }
+  }
+  return clips
 }
 
 export async function voiceProject(
@@ -65,6 +102,9 @@ export async function voiceProject(
   const { project } = await ws.read(slug)
   const made = await readMade(ws, slug)
   const clips = await clipLengths(ws, slug, project)
+  // Only what this call makes: clipLengths has already levelled what it found,
+  // and a second pass over those would add the scene's gain to itself.
+  const fresh: Record<string, Clip | undefined> = {}
   const todo = project.scenes.filter(
     (s) => (!opts.only || s.id === opts.only) && s.spoken.trim() && !clips[s.id],
   )
@@ -91,8 +131,8 @@ export async function voiceProject(
       ? { stamp: stampOf(project, scene), seconds, words }
       : { stamp: stampOf(project, scene), seconds }
     await ws.putFile(slug, MADE, JSON.stringify(made, null, 2))
-    clips[scene.id] = words ? { path, seconds, words } : { path, seconds }
+    fresh[scene.id] = words ? { path, seconds, words } : { path, seconds }
   }
   opts.onProgress?.(todo.length, todo.length)
-  return clips
+  return { ...clips, ...withSceneGain(project, fresh) }
 }

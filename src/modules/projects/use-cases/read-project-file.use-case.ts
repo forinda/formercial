@@ -21,6 +21,8 @@ const TYPES: Record<string, string> = {
   gif: 'image/gif',
   woff2: 'font/woff2',
   glb: 'model/gltf-binary',
+  hdr: 'image/vnd.radiance',
+  exr: 'image/x-exr',
   txt: 'text/plain; charset=utf-8',
 }
 const typeOf = (path: string) =>

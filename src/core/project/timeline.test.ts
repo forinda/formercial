@@ -104,3 +104,93 @@ describe('audioGraph', () => {
     expect(g.filter).toContain('anoisesrc=color=pink')
   })
 })
+
+describe('a silent hold at each end', () => {
+  const padded = (lead: number, tail: number) =>
+    parseProject({
+      ...proj([
+        { id: 'a', minSeconds: 2 },
+        { id: 'b', minSeconds: 2 },
+      ]),
+      leadSeconds: lead,
+      tailSeconds: tail,
+    })
+  const resolve = (p: Project) =>
+    resolveTimeline(
+      p,
+      { a: { path: 'a.mp3', seconds: 1 }, b: { path: 'b.mp3', seconds: 1 } },
+      () => 0,
+    )
+
+  test('the lead pushes every scene and the tail only the total', () => {
+    const plain = resolve(padded(0, 0))
+    const held = resolve(padded(1, 1.5))
+    expect(held.scenes[0]!.start).toBe(1)
+    expect(held.scenes[1]!.start).toBe(plain.scenes[1]!.start + 1)
+    // Scene lengths are untouched: the hold is time around them, not inside.
+    expect(held.scenes.map((s) => s.length)).toEqual(plain.scenes.map((s) => s.length))
+    expect(held.total).toBe(plain.total + 2.5)
+  })
+
+  test('the sound moves with the picture', () => {
+    // Every clip is delayed by its scene's start, so scene one's voice began on
+    // frame 0, under the opening fade. It now waits out the hold with it.
+    expect(audioGraph(resolve(padded(0, 0))).filter).toContain('adelay=0:all=1[v0]')
+    expect(audioGraph(resolve(padded(1, 0))).filter).toContain('adelay=1000:all=1[v0]')
+  })
+
+  test('both default to nothing, so no project moves until it asks', () => {
+    const p = proj([{ id: 'a', minSeconds: 2 }])
+    expect(p.leadSeconds).toBe(0)
+    expect(p.tailSeconds).toBe(0)
+    expect(resolve(p).scenes[0]!.start).toBe(0)
+  })
+})
+
+describe('what a sound may point at', () => {
+  const sounds = (file: string) =>
+    parseProject({
+      version: 1,
+      name: 'x',
+      formats: ['16:9'],
+      voice: { tts: 'en-US-AvaNeural', rate: '+0%' },
+      theme: {
+        colors: {
+          bg: '#000',
+          panel: '#000',
+          line: '#000',
+          fg: '#fff',
+          muted: '#fff',
+          accent: '#fff',
+          good: '#fff',
+          bad: '#fff',
+        },
+        fonts: { display: 'A', body: 'B', mono: 'C' },
+      },
+      scenes: [
+        {
+          id: 's',
+          kind: 'blocks',
+          caption: '',
+          blocks: [{ type: 'headline', text: 'x' }],
+          sounds: [{ file }],
+        },
+      ],
+    })
+
+  test('an audio file under media/ is fine', () => {
+    for (const name of ['media/whoosh.mp3', 'media/sfx/tick.wav', 'media/hit.ogg'])
+      expect(() => sounds(name), name).not.toThrow()
+  })
+
+  test('it cannot name whatever else is in the project', () => {
+    // Pinned the same way as every other path a project carries. Traversal is
+    // blocked twice over already - the storage key refuses `..` and the work
+    // folder refuses anything resolving outside itself - but unpinned this
+    // could still hand any file in the project to ffmpeg as audio.
+    expect(() => sounds('project.json')).toThrow(/audio file under media\//)
+    expect(() => sounds('voice/a.rec.webm')).toThrow(/audio file under media\//)
+    expect(() => sounds('media/robot.glb')).toThrow(/audio file under media\//)
+    expect(() => sounds('../other/project.json')).toThrow(/audio file under media\//)
+  })
+})

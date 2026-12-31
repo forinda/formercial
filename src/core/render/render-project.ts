@@ -33,7 +33,16 @@ export async function renderProject(opts: {
   const { project } = await ws.read(slug)
   const clips = await clipLengths(ws, slug, project)
   const timeline = resolveTimeline(project, clips, sceneNeeds)
-  const inputs = timeline.scenes.flatMap((s) => (s.clip ? [s.clip.path] : []))
+  // One copy of each file, however many times it is used: a sound played on
+  // every cut would otherwise be staged once per cut.
+  const inputs = [
+    ...new Set(
+      timeline.scenes.flatMap((s) => [
+        ...(s.clip ? [s.clip.path] : []),
+        ...(s.sounds ?? []).map((x) => x.file),
+      ]),
+    ),
+  ]
   if (project.music) inputs.push(project.music.file)
   return withWorkdir(ws, slug, inputs, async (dir) => {
     const out = await opts.driver.render(
@@ -41,6 +50,7 @@ export async function renderProject(opts: {
         slug,
         format,
         fps: opts.fps ?? FormercialSettings.get().fps,
+        subframes: FormercialSettings.get().subframes,
         seconds: opts.seconds,
         timeline,
         renderUrl: `${opts.origin}/p/${slug}/render/${formatToken(format)}`,

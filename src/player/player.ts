@@ -5,7 +5,8 @@ import { TWO_TALL_LINES, captionChunks } from '@/core/media/caption-chunks'
 import { fontFaceCss } from '@/core/assets/fonts'
 import { FORMATS, type Format, type Project, type Scene } from '@/core/project/project'
 import type { Timeline, TimelineScene } from '@/core/project/timeline'
-import { type BlockCtx, type BlockDef, blockCss, blockDef, reveal } from './blocks'
+import { type BlockCtx, type BlockDef, blockCss, blockDef, exit, reveal } from './blocks'
+import { withContinuedCameras } from './stage3d/timeline'
 import { compileDraw } from './custom'
 import { asBlockDef, projectPlugins } from './project-plugins'
 import { esc } from './highlight'
@@ -70,6 +71,10 @@ export function createPlayer(
    */
   opts: { captions?: boolean; trusted?: boolean; fileUrl?: (path: string) => string } = {},
 ): Player {
+  // Once, before anything is built: a camera asking to continue becomes the
+  // pose the previous 3D scene ended on, so nothing downstream has to know the
+  // word or look at another scene to draw this one.
+  project = withContinuedCameras(project)
   const [width, height] = FORMATS[format]
   const { colors, fonts } = project.theme
   const box = boxColors(colors.bg, colors.fg)
@@ -95,12 +100,6 @@ export function createPlayer(
   // @font-face can't live in a shadow root, so the project's fonts go here.
   style.textContent = STAGE_CSS + fontFaceCss(project.theme, opts.fileUrl)
   host.append(style, stage)
-  // Over the scenes, for the edges of a breaking transition.
-  const edges = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  edges.setAttribute('class', 'fm-edges')
-  const edgePath = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-  edges.append(edgePath)
-  stage.append(edges)
 
   const errors = new Map<string, Error>()
   const lockedScenes: string[] = []
@@ -167,7 +166,6 @@ export function createPlayer(
       const draws = scene.blocks.map((block) => {
         const wrap = document.createElement('div')
         wrap.className = 'block'
-        body.append(wrap)
         try {
           // A plugin block is drawn by the project's own plugin when there is one
           // to draw it; otherwise defOf gives the stand-in that says there isn't.
@@ -176,6 +174,13 @@ export function createPlayer(
           if (block.type === 'plugin' && !own && !opts.trusted)
             lockedScenes.push(`${scene.id}/${(block as { use: string }).use}`)
           const def = own ? asBlockDef(own) : defOf(block.type)
+          // A full-bleed block is appended to the scene and not to the stack,
+          // because the stack is what gets zoomed down when its content
+          // overflows - and a canvas meant to fill the frame, scaled with
+          // everything else, leaves a gap at the right and bottom. Which happens
+          // exactly when a sibling block overflows, so the 3D silently stops
+          // filling the frame at the moment nobody is looking at it.
+          ;('bleed' in def ? frame : body).append(wrap)
           const paint = (
             def.mount as (r: HTMLElement, b: typeof block, c: BlockCtx) => (l: number) => void
           )(wrap, block, ctx)
@@ -183,11 +188,30 @@ export function createPlayer(
           // others; a block that reveals its own contents must not have them
           // revealed twice, once here and once by itself.
           const still = 'bleed' in def || 'revealsOwn' in def
+          // An exit before the entry is not an exit: it would uncover the block
+          // early, since `exit` writes the wrapper after `reveal` has correctly
+          // hidden it. Treated as no exit at all rather than drawn backwards.
+          const out = block.out != null && block.out > (block.at ?? 0) ? block.out : undefined
           return (local: number) => {
+            // Every frame is a pure function of its time, and these wrappers are
+            // not rewritten by `reveal` each frame: without this, drawing a
+            // frame after one past the exit keeps the exit's opacity. The
+            // renderer draws the last frame first to fit the scene, so this is
+            // the ordinary path and not an edge case.
+            if (still && out != null) {
+              wrap.style.opacity = ''
+              wrap.style.transform = ''
+            }
             if (!still) reveal(wrap, local - (block.at ?? 0))
             paint(local)
+            // Last, so it has the final say on the wrapper: a block that is
+            // leaving is leaving, whatever its own draw just asked for.
+            if (out != null) exit(wrap, local - out, !('bleed' in def))
           }
         } catch (err) {
+          // Mounted anyway, so a block that threw on the way in still has its
+          // place in the stack rather than vanishing from the layout.
+          if (!wrap.isConnected) body.append(wrap)
           fail(err)
           return () => {}
         }
@@ -273,7 +297,7 @@ export function createPlayer(
     s: (typeof scenes)[number],
     state: { live: boolean; shown: boolean; look?: Look; z: number },
   ) {
-    const { opacity, shift, transform, clipPath } = state.look ?? {}
+    const { opacity, shift, transform, clipPath, mask, filter } = state.look ?? {}
     s.el.dataset.live = String(state.live)
     // The whole style at once, so its text doesn't depend on what was drawn before.
     s.el.style.cssText = [
@@ -282,18 +306,36 @@ export function createPlayer(
       `z-index: ${state.z}`,
       ...(transform || shift ? [`transform: ${transform ?? `translateX(${round(shift!)}%)`}`] : []),
       ...(clipPath ? [`clip-path: ${clipPath}`] : []),
+      // -webkit- as well: Chromium still wants the prefix for mask-image, and
+      // Chromium is what renders every delivered frame.
+      ...(mask ? [`-webkit-mask-image: ${mask}`, `mask-image: ${mask}`] : []),
+      ...(filter ? [`filter: ${filter}`] : []),
     ].join('; ')
   }
 
   function frame(t: number) {
     const i = indexAt(t)
     const current = scenes[i]
-    const local = t - current.at.start
+    // Clamped like every other scene is drawn. With a lead pad there is time
+    // before the first scene starts and after the last one ends, and an
+    // unclamped local there is negative or past the end — where a looping GIF
+    // or the blinking caret lands on a phase it has nowhere else. Held at 0 it
+    // is a still frame, which is what a silent hold is.
+    const local = Math.min(current.at.length, Math.max(0, t - current.at.start))
     const kind = current.scene.transition
-    const seconds = current.scene.transitionSeconds ?? defaultSeconds(kind)
+    const previous = i > 0 ? scenes[i - 1] : undefined
+    // No longer than either scene it sits between can give it. `transitionSeconds`
+    // is validated on its own, up to 5 s, with no relation to its neighbours: too
+    // long for this scene and it truncated and popped, too long for the previous
+    // one and the previous one was drawn past its own end.
+    const seconds = Math.min(
+      current.scene.transitionSeconds ?? defaultSeconds(kind),
+      current.at.length,
+      previous?.at.length ?? Infinity,
+    )
     const p = Math.min(1, Math.max(0, local / seconds))
     // While a transition runs, the previous scene stays in the picture.
-    const under = kind !== 'cut' && p < 1 && i > 0 ? scenes[i - 1] : undefined
+    const under = kind !== 'cut' && p < 1 && previous ? previous : undefined
     const effect: Effect =
       p >= 1
         ? { incoming: {} }
@@ -304,7 +346,11 @@ export function createPlayer(
         s.draw(local)
       } else if (s === under) {
         place(s, { live: false, shown: true, look: effect.outgoing, z: effect.oldOnTop ? 2 : 1 })
-        s.draw(t - s.at.start)
+        // Clamped like the hidden scenes below, which always did this. Drawn
+        // past its own end, a looping GIF or the blinking caret lands on a
+        // different phase than it does anywhere else — and a frame that depends
+        // on how it was reached is the one thing the whole engine rules out.
+        s.draw(Math.min(s.at.length, Math.max(0, t - s.at.start)))
       } else {
         place(s, { live: false, shown: false, z: 0 })
         // Hidden scenes are drawn too, at their nearest moment, so the page at
@@ -312,8 +358,6 @@ export function createPlayer(
         s.draw(Math.min(s.at.length, Math.max(0, t - s.at.start)))
       }
     }
-    edges.setAttribute('viewBox', `0 0 ${stage.clientWidth || 1} ${stage.clientHeight || 1}`)
-    edgePath.setAttribute('d', effect.edges ?? '')
     drawCaption(current.at, local)
   }
 

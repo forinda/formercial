@@ -3,28 +3,110 @@
 // so any moment can be drawn in any order.
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { EXRLoader } from 'three/addons/loaders/EXRLoader.js'
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js'
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { LATHE_MAX_SAMPLES } from '@/core/project/project'
 import type { BlockCtx } from '../blocks'
 import { type Built, actorBuilder, registerActorBuilder } from './actors'
-import { modelMayLoad } from './model-url'
+import { isDecoderUrl, modelMayLoad } from './model-url'
 import { CLIPS, makePerson } from './person'
-import { clipProblem, stageAt, stageProblems, type ActorState, type Stage3d } from './timeline'
+import {
+  clipProblem,
+  stageAt,
+  stageProblems,
+  type ActorState,
+  type Stage3d,
+  cameraOf,
+} from './timeline'
 
 type Actor = Stage3d['actors'][number]
-type Surface = { color: string; rough: number; metal: number; coat: number; glow: number }
+type Surface = {
+  color: string
+  rough: number
+  metal: number
+  coat: number
+  glow: number
+  through: number
+  ior: number
+  thickness: number
+  sheen: number
+  iridescence: number
+  anisotropy: number
+}
+
+/** The same settings, each one optional: what a model's materials are overlaid with. */
+type ModelSurface = Partial<Surface>
 
 // Browsers allow few WebGL contexts, and a project can have many 3D scenes, so
 // they all share one and copy each finished frame into their own canvas.
 let shared: THREE.WebGLRenderer | undefined
+
+/**
+ * How much bigger than the frame the 3D canvas is drawn.
+ *
+ * 2 everywhere: the gain is confined to the 3D canvas and composited
+ * transforms, which is why it is set on the renderer and not on the page.
+ */
+const SUPERSAMPLE = 2
+
+/**
+ * Whether the GL backend is software, in which case the frame is drawn at 1x.
+ *
+ * Four times the pixels is four times the work, and on SwiftShader - which the
+ * plain chromium driver falls back to, having no GPU flags - that is paid by a
+ * renderer already about ten times slower per frame. Supersampling there buys a
+ * little smoothness for a lot of minutes.
+ */
+let softwareGl = false
+
 function renderer() {
   if (!shared) {
     shared = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
     shared.shadowMap.enabled = true
     shared.shadowMap.type = THREE.PCFSoftShadowMap
     shared.toneMapping = THREE.ACESFilmicToneMapping
+    // Said once, because the difference is about an order of magnitude per 3D
+    // frame and there was no way to tell which one you got: only the nvenc
+    // driver passes GPU flags, so a plain chromium render quietly falls back to
+    // SwiftShader. Quality is the same either way; speed is not.
+    report(shared)
   }
   return shared
+}
+
+/** What the renderer says it is running on, once per session. */
+function report(gl: THREE.WebGLRenderer) {
+  try {
+    const ctx = gl.getContext()
+    const info = ctx.getExtension('WEBGL_debug_renderer_info')
+    const name = info
+      ? String(ctx.getParameter(info.UNMASKED_RENDERER_WEBGL))
+      : String(ctx.getParameter(ctx.RENDERER))
+    const software = /swiftshader|llvmpipe|software/i.test(name)
+    softwareGl = software
+    console.info(
+      `formercial 3D: ${name}${software ? ' — software rendering, about 10x slower per frame' : ''}`,
+    )
+  } catch {
+    // A backend that will not say is not worth failing a render over.
+  }
+}
+
+/**
+ * Let go of the shared renderer and its program cache.
+ *
+ * Nothing in a render calls this - the renderer is wanted for the life of the
+ * page - but the program cache grows for the life of the session, so a host
+ * that mounts and unmounts stages (the editor, the tests) needs a way out.
+ */
+export function disposeRenderer() {
+  shared?.dispose()
+  shared = undefined
+  softwareGl = false
 }
 
 const standard = (color: string, o: THREE.MeshStandardMaterialParameters = {}) =>
@@ -38,7 +120,105 @@ const surface = (s: Surface) =>
     clearcoatRoughness: 0.08,
     emissive: s.glow > 0 ? s.color : '#000000',
     emissiveIntensity: s.glow,
+    transmission: s.through,
+    ior: s.ior,
+    // Glass with no thickness refracts nothing; a pane is meant to be flat, so
+    // this is the author's to set rather than guessed from the geometry.
+    thickness: s.thickness,
+    sheen: s.sheen,
+    // The sheen layer is tinted by this and defaults to black, which is a sheen
+    // that cannot be seen: velvet asked for and nothing drawn.
+    sheenColor: '#ffffff',
+    iridescence: s.iridescence,
+    anisotropy: s.anisotropy,
+    // Transmission reads as solid black without it: the material has to know it
+    // is see-through before the renderer will let anything through.
+    transparent: s.through > 0,
   })
+
+/**
+ * The same material as a physical one, so the physical settings reach the shader.
+ *
+ * An ordinary glTF material is a MeshStandardMaterial, and three only feeds
+ * clearcoat, transmission, sheen and the rest to the shader when the material
+ * says it is physical: setting them on a standard material through a cast
+ * changes the object and nothing on screen. A probe confirmed it — clearcoat 0.8
+ * assigned to a loaded material left its uniform at 0.
+ *
+ * Copied with MeshStandardMaterial's own copy, which carries every map and
+ * setting across and leaves the physical ones at their defaults. It also writes
+ * the standard material's `defines`, so the PHYSICAL one is put back after.
+ *
+ * Kept per source material, not per mesh: meshes sharing one material still
+ * share the replacement.
+ */
+function physical(
+  material: THREE.Material,
+  swapped: Map<THREE.Material, THREE.MeshPhysicalMaterial>,
+): THREE.MeshPhysicalMaterial {
+  const already = material as THREE.MeshPhysicalMaterial
+  if (already.isMeshPhysicalMaterial) return already
+  const seen = swapped.get(material)
+  if (seen) return seen
+  const next = new THREE.MeshPhysicalMaterial()
+  THREE.MeshStandardMaterial.prototype.copy.call(next, material)
+  next.defines = { STANDARD: '', PHYSICAL: '' }
+  swapped.set(material, next)
+  // The original is this model's own and nothing else holds it now.
+  material.dispose()
+  return next
+}
+
+/**
+ * Lay a project's material settings over the ones a model arrived with.
+ *
+ * Only what is written is changed, so textures, normal maps and everything else
+ * the exporter set survive. Written per material and not per mesh, because
+ * several meshes usually share one and it would otherwise be reassigned once
+ * for each of them.
+ */
+export function resurface(root: THREE.Object3D, over: ModelSurface) {
+  const swapped = new Map<THREE.Material, THREE.MeshPhysicalMaterial>()
+  const done = new Set<THREE.Material>()
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh) return
+    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+    for (const [i, material] of list.entries()) {
+      if (!material) continue
+      const m = physical(material, swapped)
+      if (m !== material) {
+        if (Array.isArray(mesh.material)) mesh.material[i] = m
+        else mesh.material = m
+      }
+      if (done.has(m)) continue
+      done.add(m)
+      if (over.color !== undefined) m.color = new THREE.Color(over.color)
+      if (over.rough !== undefined) m.roughness = over.rough
+      if (over.metal !== undefined) m.metalness = over.metal
+      if (over.coat !== undefined) m.clearcoat = over.coat
+      if (over.glow !== undefined) {
+        m.emissive = new THREE.Color(over.color ?? m.color)
+        m.emissiveIntensity = over.glow
+      }
+      if (over.through !== undefined) {
+        m.transmission = over.through
+        m.transparent = over.through > 0
+      }
+      if (over.ior !== undefined) m.ior = over.ior
+      if (over.thickness !== undefined) m.thickness = over.thickness
+      if (over.sheen !== undefined) {
+        m.sheen = over.sheen
+        // Same black default as a new material: a model that never had a sheen
+        // has no colour for one either.
+        if (m.sheenColor.getHex() === 0x000000) m.sheenColor = new THREE.Color('#ffffff')
+      }
+      if (over.iridescence !== undefined) m.iridescence = over.iridescence
+      if (over.anisotropy !== undefined) m.anisotropy = over.anisotropy
+      m.needsUpdate = true
+    }
+  })
+}
 function mesh(
   parent: THREE.Object3D,
   geo: THREE.BufferGeometry,
@@ -325,19 +505,54 @@ function buildPerson(a: Extract<Actor, { kind: 'person' }>): Built {
   return { root, mixer: new Animator(root, CLIPS) }
 }
 
+/**
+ * A GLTF loader that can read what exporters actually produce.
+ *
+ * Blender's "compress" checkbox is DRACO, nearly every optimised Sketchfab
+ * asset is DRACO or Meshopt, and compressed textures are KTX2. Without the
+ * three decoders each of those failed with one generic error, so a model either
+ * happened to be exported exactly right or could not be used at all.
+ *
+ * The decoders are the copies inside the installed three package, served by
+ * ThreeController: DRACO and KTX2 fetch theirs at runtime by a fixed filename,
+ * so they cannot be bundled. Meshopt is a module and is simply imported.
+ *
+ * Built per model rather than kept: a loader holds its decoder's worker, and a
+ * project with one model should not pay for a decoder it never uses.
+ */
+function loader(manager: THREE.LoadingManager): GLTFLoader {
+  const gltf = new GLTFLoader(manager)
+  gltf.setDRACOLoader(new DRACOLoader(manager).setDecoderPath('/three/draco/'))
+  gltf.setKTX2Loader(
+    new KTX2Loader(manager).setTranscoderPath('/three/basis/').detectSupport(renderer()),
+  )
+  gltf.setMeshoptDecoder(MeshoptDecoder)
+  return gltf
+}
+
 async function buildModel(a: Extract<Actor, { kind: 'model' }>, ctx: BlockCtx): Promise<Built> {
   const manager = new THREE.LoadingManager()
   const own = ctx.fileUrl(a.path)
   manager.setURLModifier((url) => {
+    // The decoders load through this manager too, and they are the app's own
+    // files rather than anything the model named.
+    if (isDecoderUrl(url, location.href)) return url
     if (!modelMayLoad(url, own, location.href)) throw new Error('points outside the file')
     return url
   })
-  const gltf = await new GLTFLoader(manager).loadAsync(own).catch(() => {
-    throw new Error(`can't load ${a.path}: it's missing, damaged, or uses files outside itself`)
-  })
+  const gltf = await loader(manager)
+    .loadAsync(own)
+    .catch(() => {
+      throw new Error(
+        `can't load ${a.path}: it's missing, damaged, or is a .gltf with its data and textures ` +
+          `beside it. Only a self-contained .glb works here — export it as one, or pack it with ` +
+          `gltf-pack.`,
+      )
+    })
   gltf.scene.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = o.receiveShadow = true
   })
+  if (a.surface) resurface(gltf.scene, a.surface)
   return {
     root: gltf.scene,
     ...(gltf.animations.length ? { mixer: new Animator(gltf.scene, gltf.animations) } : {}),
@@ -387,11 +602,64 @@ function buildActor(a: Actor, ctx: BlockCtx): Built | Promise<Built> {
   return build(a, ctx, THREE)
 }
 
+/**
+ * The light around everything, baked for the renderer.
+ *
+ * An HDRI when the project gives one, and the built-in room otherwise. There is
+ * no third option: a PBR material with nothing around it reads black in its
+ * metal and reflects nothing, which is what made loaded models look wrong under
+ * every mode but `studio`.
+ */
+async function environment(
+  gl: THREE.WebGLRenderer,
+  file: string | undefined,
+  url: (p: string) => string,
+): Promise<THREE.WebGLRenderTarget> {
+  const pmrem = new THREE.PMREMGenerator(gl)
+  try {
+    if (file) {
+      // .exr and .hdr are different formats with the same job; the schema allows
+      // both, so both are read.
+      const Loader = file.endsWith('.exr') ? EXRLoader : RGBELoader
+      const map = await new Loader().loadAsync(url(file))
+      map.mapping = THREE.EquirectangularReflectionMapping
+      const baked = pmrem.fromEquirectangular(map)
+      // The equirectangular original is finished with once it is baked.
+      map.dispose()
+      return baked
+    }
+    const room = new RoomEnvironment()
+    const baked = pmrem.fromScene(room, 0.03)
+    // The room is built, baked, and finished with: left alone it is one scene's
+    // worth of geometry leaked per mount.
+    disposeScene(room as unknown as THREE.Scene)
+    return baked
+  } finally {
+    pmrem.dispose()
+  }
+}
+
+/**
+ * How much of that light each mode takes.
+ *
+ * `studio` is lit by the environment and nothing else, so it takes all of it.
+ * `day` and `night` already have a sun and a hemisphere light balanced against
+ * each other, and adding a full environment on top of those would wash them
+ * out: these are enough to put a reflection in metal and a sheen on glass
+ * without changing what the mode looks like.
+ */
+const ENV_INTENSITY: Record<Stage3d['world']['light'], number> = {
+  studio: 1,
+  day: 0.6,
+  night: 0.35,
+}
+
 function lightWorld(
   scene: THREE.Scene,
   world: Stage3d['world'],
   target: THREE.Vector3,
   gl: THREE.WebGLRenderer,
+  env: THREE.Texture,
 ) {
   const sun = new THREE.DirectionalLight('#fff1dd', 3.1)
   sun.castShadow = true
@@ -414,12 +682,12 @@ function lightWorld(
     scene.add(new THREE.HemisphereLight('#c6c0ff', '#4a3a68', 2.4))
     sun.intensity = 3.4
   }
-  if (world.light === 'studio') {
-    const pmrem = new THREE.PMREMGenerator(gl)
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.03).texture
-    pmrem.dispose()
-    sun.intensity = 1.5
-  }
+  // Every mode, not only studio. Metals read black and nothing reflects without
+  // something around them, which is the single biggest reason a loaded model
+  // looked wrong here.
+  scene.environment = env
+  scene.environmentIntensity = ENV_INTENSITY[world.light]
+  if (world.light === 'studio') sun.intensity = 1.5
   const [top, bottom] = world.gradient ?? []
   scene.background =
     top && bottom
@@ -469,7 +737,14 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
 
   const gl = renderer()
   const scene = new THREE.Scene()
-  lightWorld(scene, b.world, new THREE.Vector3(...b.camera.target), gl)
+  const startCamera = cameraOf(b)
+  // Awaited before the first frame, like every other asset: mountStage is what
+  // ctx.wait holds the render on, so nothing here can arrive late and make one
+  // frame differ from the same frame drawn again.
+  // The target and not just its texture: disposing the texture leaves the
+  // framebuffer it is attached to, and that is per mounted stage.
+  const env = await environment(gl, b.world.env, (p) => ctx.fileUrl(p))
+  lightWorld(scene, b.world, new THREE.Vector3(...startCamera.target), gl, env.texture)
   // Wait for all of them, so a failed model doesn't leave the others to load unowned.
   const pieces = await Promise.allSettled(
     b.actors.map(async (a) => {
@@ -478,7 +753,10 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
       return { actor: a, ...piece }
     }),
   )
-  ctx.onDestroy(() => disposeScene(scene))
+  ctx.onDestroy(() => {
+    disposeScene(scene)
+    env.dispose()
+  })
   const failed = pieces.find((p) => p.status === 'rejected')
   if (failed) throw failed.reason
   const built = pieces.flatMap((p) => (p.status === 'fulfilled' ? [p.value] : []))
@@ -488,7 +766,9 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
   }
   const aspect = ctx.width / ctx.height
   const camera: THREE.OrthographicCamera | THREE.PerspectiveCamera =
-    b.camera.view === 'isometric' ? new THREE.OrthographicCamera() : new THREE.PerspectiveCamera()
+    startCamera.view === 'isometric'
+      ? new THREE.OrthographicCamera()
+      : new THREE.PerspectiveCamera()
   camera.near = 0.1
   camera.far = 400
   const copy = canvas.getContext('2d')!
@@ -507,7 +787,7 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
     // `size` and `fov` describe the 16:9 picture. Other shapes keep the same width,
     // so nothing is cut off the sides of a tall frame.
     const wide = 16 / 9
-    const zoom = ctx.format === '9:16' ? b.camera.tallZoom : 1
+    const zoom = ctx.format === '9:16' ? startCamera.tallZoom : 1
     if (camera instanceof THREE.OrthographicCamera) {
       const halfWidth = (state.camera.size * wide) / 2 / zoom
       camera.left = -halfWidth
@@ -522,9 +802,26 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
     camera.position.set(...state.camera.position)
     camera.lookAt(...state.camera.target)
     camera.updateProjectionMatrix()
+    // Every renderer setting this scene depends on is set here, on every frame,
+    // and nothing is left from the frame before. One renderer is shared by every
+    // 3D scene in a project and frames are drawn in whatever order the segments
+    // hand out, so a setting written once at mount would be read by scenes that
+    // never asked for it, and a frame would depend on which frame preceded it.
+    // Nothing leaks today - but only because the handful of settings in use
+    // happen to be re-set here. Anything per-scene added later (a composer
+    // target, clipping planes, a shadow-map size) belongs in this block, or the
+    // render stops being a pure function of its time without anything failing.
     gl.setSize(ctx.width, ctx.height, false)
+    // Supersampled here and not page-wide: deviceScaleFactor: 2 costs +156% per
+    // frame and text already gets grayscale antialiasing at 1x, so the 3D canvas
+    // is the only part of the frame that gains from it.
+    gl.setPixelRatio(softwareGl ? 1 : SUPERSAMPLE)
     gl.toneMappingExposure = b.world.exposure
     gl.render(scene, camera)
-    copy.drawImage(gl.domElement, 0, 0)
+    // Drawn down to the frame's own size, which is where the supersampling
+    // actually happens: without the destination size the oversized buffer would
+    // be copied pixel for pixel and the frame would be a crop of the top-left
+    // corner of the scene.
+    copy.drawImage(gl.domElement, 0, 0, canvas.width, canvas.height)
   }
 }

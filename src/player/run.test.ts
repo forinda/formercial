@@ -112,6 +112,25 @@ describe('runView', () => {
     expect(runView(t, 3.5)).toMatchObject({ tab: 0, line: 2, scroll: 0 })
   })
 
+  test('a scroll shorter than its step still lands before the next one starts', () => {
+    // The scroll window gives way to the step. At 0.38 s, three quick steps left
+    // each scroll unfinished while the next one started from where the last was
+    // aimed, not where it reached: the view jumped at every boundary. Read either
+    // side of the 0.5 s boundary — the two must be within a row of each other.
+    const quick = run({
+      source: Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n'),
+      rows: 3,
+      steps: [
+        { at: 0, seconds: 0.25, line: 1 },
+        { at: 0.25, seconds: 0.25, line: 20 },
+        { at: 0.5, seconds: 1, line: 21 },
+      ],
+    })
+    const before = runView(quick, 0.499999).scroll
+    const after = runView(quick, 0.5).scroll
+    expect(Math.abs(after - before), `${before} then ${after}`).toBeLessThan(1)
+  })
+
   test('tabs: names are unique, steps name real tabs, lines fit the tab shown', () => {
     expect(() => run({ file: 'a.c', files: [{ name: 'a.c', source: 'x' }] })).toThrow(
       /two tabs are called "a.c"/,

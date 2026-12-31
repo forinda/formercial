@@ -25,6 +25,13 @@ const format = z.enum(['16:9', '9:16', '1:1'])
 const codeLang = z.enum(['ts', 'js', 'py', 'c', 'java', 'sql', 'json', 'plain'])
 // Seconds into the scene when a block appears.
 const at = z.number().min(0).optional()
+// Seconds into the scene when a block leaves, fading and dropping away.
+//
+// It never lengthens the scene: sceneNeeds covers what a block needs in order
+// to arrive, and an exit is the author saying something should be gone by then,
+// not that the scene owes it more time. An `out` past the end of the scene
+// simply never happens.
+const out = z.number().min(0).optional()
 
 const tone = z.enum(['fg', 'muted', 'accent', 'good', 'bad'])
 // One thing a doodle draws: a line along an SVG path, or a handwritten label.
@@ -35,6 +42,7 @@ const DoodleItemSchema = z.union([
     tone: tone.default('fg'),
     width: z.number().min(0).default(6),
     at,
+    out,
     seconds: z.number().min(0).default(0.8),
     /** A color that fades in inside the shape while it's drawn. */
     fill: tone.optional(),
@@ -59,6 +67,7 @@ const DoodleItemSchema = z.union([
     size: z.number().positive().default(56),
     tone: tone.default('fg'),
     at,
+    out,
     seconds: z.number().min(0).default(0.8),
     /** Draw in the theme's mono font, for code and commands learners must read exactly. */
     mono: z.boolean().optional(),
@@ -243,6 +252,23 @@ const surface = {
   coat: z.number().min(0).max(1).default(0),
   /** How strongly it lights itself. */
   glow: z.number().min(0).default(0),
+  /**
+   * How much light passes through it: 1 is glass, 0 is solid.
+   *
+   * This is what makes glass and liquid, and it needs something around the
+   * scene to refract — which every light mode now has.
+   */
+  through: z.number().min(0).max(1).default(0),
+  /** How much it bends what passes through. 1.5 is glass, 1.33 water, 2.4 diamond. */
+  ior: z.number().min(1).max(2.5).default(1.5),
+  /** How thick it is for light crossing it, in world units. Flat glass can stay 0. */
+  thickness: z.number().min(0).default(0),
+  /** A soft retroreflective bloom at the edges: velvet, wool, dust. */
+  sheen: z.number().min(0).max(1).default(0),
+  /** A thin film that splits light into colour: soap, oil, anodised metal. */
+  iridescence: z.number().min(0).max(1).default(0),
+  /** Stretches the highlight in one direction: brushed and spun metal. */
+  anisotropy: z.number().min(0).max(1).default(0),
 }
 const positive = z.number().positive()
 const BUILT_IN_ACTORS = z.discriminatedUnion('kind', [
@@ -319,8 +345,37 @@ const BUILT_IN_ACTORS = z.discriminatedUnion('kind', [
     /** A self-contained .glb file in the project, with any animation clips it holds. */
     path: z
       .string()
-      .regex(/^media\/[\w./-]+\.glb$/)
+      // .glb only, and said so rather than left to a regex message: a .gltf
+      // keeps its data and textures in files beside it, and a model is loaded
+      // with sibling fetches forbidden, so one could never work here however
+      // valid it is.
+      .regex(
+        /^media\/[\w./-]+\.glb$/,
+        'a model is a self-contained .glb under media/ — a .gltf with its .bin and textures beside it cannot be loaded',
+      )
       .refine((p) => !p.includes('..'), 'a model path stays inside media/'),
+    /**
+     * Material settings laid over every mesh the model brings.
+     *
+     * Only what is written here is changed, so a model keeps its own textures
+     * and the rest of its materials: this is how a model is brought to the
+     * project's colours instead of arriving exactly as it was exported.
+     */
+    surface: z
+      .strictObject({
+        color: hex.optional(),
+        rough: z.number().min(0).max(1).optional(),
+        metal: z.number().min(0).max(1).optional(),
+        coat: z.number().min(0).max(1).optional(),
+        glow: z.number().min(0).optional(),
+        through: z.number().min(0).max(1).optional(),
+        ior: z.number().min(1).max(2.5).optional(),
+        thickness: z.number().min(0).optional(),
+        sheen: z.number().min(0).max(1).optional(),
+        iridescence: z.number().min(0).max(1).optional(),
+        anisotropy: z.number().min(0).max(1).optional(),
+      })
+      .optional(),
   }),
 ])
 
@@ -417,6 +472,15 @@ export const ProjectPluginsSchema = z.array(
   }),
 )
 export const Stage3dTimelineSchema = z.array(Stage3dActionSchema).max(5000)
+/**
+ * Where a 3D scene's camera starts, or `"continue"` to begin where the previous
+ * 3D scene's camera finished.
+ *
+ * The match cut already worked by hand: author this scene's camera to equal the
+ * last one's end pose and use `transition: "cut"`. What was missing was the
+ * affordance — the pose had to be copied by hand, and 0.01 of drift is a visible
+ * jump.
+ */
 export const Stage3dCameraSchema = z.strictObject({
   /** Isometric keeps things flat and parallel; perspective is like a real lens. */
   view: z.enum(['isometric', 'perspective']).default('isometric'),
@@ -429,6 +493,14 @@ export const Stage3dCameraSchema = z.strictObject({
   /** How much closer to get in 9:16, where keeping the full width leaves subjects small. */
   tallZoom: positive.default(1),
 })
+/**
+ * The camera field as a project writes it: a pose, or `"continue"`.
+ *
+ * Exported as one schema because the editor validates the field against it too,
+ * and a field whose label offers `"continue"` while its schema refuses it is a
+ * dead end the author only finds by typing it.
+ */
+export const Stage3dCameraFieldSchema = z.union([z.literal('continue'), Stage3dCameraSchema])
 export const Stage3dWorldSchema = z.strictObject({
   light: z.enum(['day', 'night', 'studio']).default('day'),
   background: hex.default('#9cc488'),
@@ -437,6 +509,19 @@ export const Stage3dWorldSchema = z.strictObject({
   /** Color of a floor at height 0; leave it out for no floor. */
   floor: hex.optional(),
   exposure: positive.default(1),
+  /**
+   * An HDRI in the project, like `media/sky.hdr`, used as the light around
+   * everything.
+   *
+   * Without one every light mode still gets image-based lighting from a built-in
+   * room, because a PBR material with nothing around it reads black in its
+   * metal and reflects nothing at all.
+   */
+  env: z
+    .string()
+    .regex(/^media\/[\w./-]+\.(hdr|exr)$/, 'an environment is a .hdr or .exr under media/')
+    .refine((p) => !p.includes('..'), 'an environment path stays inside media/')
+    .optional(),
   /** How far from the target shadows reach, in world units. */
   shadowReach: positive.default(24),
 })
@@ -448,12 +533,19 @@ export const Stage3dWorldSchema = z.strictObject({
  * same reason: nothing here should have to enumerate them.
  */
 const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('eyebrow'), at, text: z.string() }),
-  z.object({ type: z.literal('headline'), at, text: z.string(), accent: z.string().optional() }),
-  z.object({ type: z.literal('text'), at, text: z.string() }),
+  z.object({ type: z.literal('eyebrow'), at, out, text: z.string() }),
+  z.object({
+    type: z.literal('headline'),
+    at,
+    out,
+    text: z.string(),
+    accent: z.string().optional(),
+  }),
+  z.object({ type: z.literal('text'), at, out, text: z.string() }),
   z.object({
     type: z.literal('code'),
     at,
+    out,
     label: z.string().optional(),
     lang: codeLang.default('ts'),
     source: z.string(),
@@ -462,6 +554,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('editor'),
     at,
+    out,
     /** The name on the tab. */
     file: z.string().default('untitled'),
     lang: codeLang.default('py'),
@@ -473,11 +566,13 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('array'),
     at,
+    out,
     ...arrayFields,
   }),
   z.object({
     type: z.literal('stack'),
     at,
+    out,
     /** What happens, in order. */
     steps: StackStepsSchema,
   }),
@@ -485,6 +580,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     .object({
       type: z.literal('run'),
       at,
+      out,
       /** The name on the tab. */
       file: z.string().default('untitled'),
       lang: codeLang.default('c'),
@@ -602,6 +698,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     .object({
       type: z.literal('revise'),
       at,
+      out,
       /** The name on the tab. */
       file: z.string().default('untitled'),
       lang: codeLang.default('ts'),
@@ -633,14 +730,16 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('terminal'),
     at,
+    out,
     label: z.string().optional(),
     source: z.string(),
     cps: z.number().positive().optional(),
   }),
-  z.object({ type: z.literal('tree'), at, lines: z.array(z.string()) }),
+  z.object({ type: z.literal('tree'), at, out, lines: z.array(z.string()) }),
   z.object({
     type: z.literal('stamp'),
     at,
+    out,
     text: z.string(),
     tone: z.enum(['good', 'bad']),
     until: z.number().min(0).optional(),
@@ -648,17 +747,20 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('cards'),
     at,
+    out,
     items: z.array(z.object({ title: z.string(), sub: z.string().optional() })),
   }),
   z.object({
     type: z.literal('chips'),
     at,
+    out,
     label: z.string().optional(),
     items: z.array(z.string()),
   }),
   z.object({
     type: z.literal('end'),
     at,
+    out,
     wordmark: z.string(),
     tagline: z.string().optional(),
     command: z.string().optional(),
@@ -667,6 +769,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('icon'),
     at,
+    out,
     /** Height of each icon, in the same units as the scene's text. */
     size: z.number().positive().max(40).default(8),
     items: z.array(
@@ -684,6 +787,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('gif'),
     at,
+    out,
     path: z
       .string()
       .regex(/^media\/[\w./-]+\.gif$/, { error: 'a .gif under media/' })
@@ -699,6 +803,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('doodle'),
     at,
+    out,
     /** The drawing's own coordinates. Paths and labels are placed in them. */
     viewBox: viewBox.default('0 0 1600 720'),
     /** Show a pen drawing each line. */
@@ -714,6 +819,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('plugin'),
     at,
+    out,
     /** Which of the project's own plugins draws this, by its namespaced id. */
     use: z.string(),
     /** Whatever that plugin reads; it is the plugin's job to check its own. */
@@ -722,7 +828,8 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('stage3d'),
     at,
-    camera: Stage3dCameraSchema.prefault({}),
+    out,
+    camera: Stage3dCameraFieldSchema.prefault({}),
     world: Stage3dWorldSchema.prefault({}),
     actors: Stage3dActorsSchema,
     timeline: Stage3dTimelineSchema.default([]),
@@ -761,9 +868,6 @@ export const TRANSITIONS = [
   'iris',
   'flip',
   'blinds',
-  'break',
-  'shatter',
-  'crumble',
 ] as const
 export type Transition = (typeof TRANSITIONS)[number]
 
@@ -793,6 +897,51 @@ const sceneBase = {
   caption: z.string(),
   spoken: z.string().optional(),
   voice: z.enum(['tts', 'recording']).default('tts'),
+  /**
+   * This scene's voice, louder or quieter, in dB.
+   *
+   * Every clip is already brought to one level, so this is for the times that
+   * measurement is not what you wanted: a line that should land harder, or a
+   * take recorded somewhere the measurement reads wrong.
+   */
+  gain: z.number().min(-12).max(12).default(0),
+  /**
+   * Sounds laid over this scene: a whoosh on its entrance, a key tick, a hit.
+   *
+   * `at` is measured from the scene's own start, so re-timing a scene keeps its
+   * sounds attached to what they are for instead of drifting off it.
+   */
+  sounds: z
+    .array(
+      z.object({
+        /** An audio file in the project, like `media/whoosh.mp3`. */
+        file: z
+          .string()
+          // Pinned the same way as every other path in a project. Traversal is
+          // already blocked twice over - the storage key refuses `..` and the
+          // work folder refuses anything resolving outside itself - but a field
+          // that says what it means is cheaper to reason about than one
+          // defended two layers down, and this one could otherwise name any
+          // file in the project and hand it to ffmpeg as audio.
+          .regex(
+            /^media\/[\w./-]+\.(mp3|wav|m4a|aac|ogg|opus|flac|webm)$/,
+            'a sound is an audio file under media/',
+          )
+          .refine((p) => !p.includes('..'), 'a sound path stays inside media/'),
+        /** Seconds into the scene. */
+        at: z.number().min(0).default(0),
+        /** Its level, 1 being the file as it is. */
+        volume: z.number().min(0).max(4).default(1),
+        /**
+         * Where it sits across the stereo picture: -1 hard left, 1 hard right.
+         *
+         * A card sliding in from the right sounding like it came from the right
+         * costs nothing and does most of what placement is for.
+         */
+        pan: z.number().min(-1).max(1).default(0),
+      }),
+    )
+    .default([]),
 }
 
 const SceneSchema = z.discriminatedUnion('kind', [
@@ -890,6 +1039,21 @@ const builtInNames = (): Set<string> => {
 }
 
 /**
+ * Transitions this build no longer draws, and what a stored project gets instead.
+ *
+ * `break`, `shatter` and `crumble` shipped, so there are version-1 projects with
+ * them in, and a name the union refuses stops the project opening at all — the
+ * whole file, over one word in one scene. They never moved a pixel (they clipped
+ * holes onto an identical background), so a fade is both what they nearly were
+ * and the gentlest thing to read in their place.
+ */
+const RETIRED: Record<string, Transition> = {
+  break: 'fade',
+  shatter: 'fade',
+  crumble: 'fade',
+}
+
+/**
  * Reads `formercial/code` as `code`.
  *
  * A plugin's names are scoped, and `formercial/` is reserved, so someone writing
@@ -912,7 +1076,8 @@ function unwrapFirstParty(value: unknown): unknown {
       typeof v === 'string' &&
       v.startsWith('formercial/') &&
       known.has(v.slice('formercial/'.length))
-    out[key] = alias ? (v as string).slice('formercial/'.length) : unwrapFirstParty(v)
+    const retired = key === 'transition' && typeof v === 'string' ? RETIRED[v] : undefined
+    out[key] = alias ? (v as string).slice('formercial/'.length) : (retired ?? unwrapFirstParty(v))
   }
   return out
 }
@@ -936,6 +1101,22 @@ export const ProjectSchema = z
     captionStyle: z.enum(['lines', 'words']).default('lines'),
     /** Seconds of picture kept after a scene's voice ends, before the next scene. */
     pauseSeconds: z.number().min(0).max(5).default(1.3),
+    /**
+     * A silent hold on the first frame before anything starts, in seconds.
+     *
+     * Platforms autoplay a video with the first moment already running, so a
+     * video that starts on its opening word loses it. Held at the engine rather
+     * than authored into each project, where it was applied inconsistently and
+     * so could not be relied on. It also fixes the sound: every clip is delayed
+     * by its scene's start, so scene one's voice used to begin on frame 0 while
+     * the opening fade was still running.
+     *
+     * Default 0, because projects already pad this by hand and a default would
+     * land on top of theirs.
+     */
+    leadSeconds: z.number().min(0).max(5).default(0),
+    /** The same at the end: a hold on the last frame, after everything is done. */
+    tailSeconds: z.number().min(0).max(5).default(0),
     plugins: ProjectPluginsSchema.default([]),
     scenes: z.array(SceneSchema).min(1),
   })

@@ -40,7 +40,7 @@ import {
   DoodleStrokesSchema,
   PluginPropsSchema,
   Stage3dActorsSchema,
-  Stage3dCameraSchema,
+  Stage3dCameraFieldSchema,
   Stage3dTimelineSchema,
   Stage3dWorldSchema,
   DoodleTallSchema,
@@ -89,6 +89,8 @@ export function SceneActions(props: {
             caption: 'New scene',
             spoken: 'New scene',
             minSeconds: 4,
+            gain: 0,
+            sounds: [],
             transition: 'fade',
             voice: 'tts',
             blocks: [{ type: 'headline', text: 'New scene' }],
@@ -99,6 +101,8 @@ export function SceneActions(props: {
             caption: 'Custom scene',
             spoken: 'Custom scene',
             minSeconds: 4,
+            gain: 0,
+            sounds: [],
             transition: 'fade',
             voice: 'tts',
             html: '<h1 id="title">Hello</h1>',
@@ -940,9 +944,9 @@ function BlockForm({
           />
           <JsonField
             id={`${id}-camera`}
-            label="Camera: view, position, target, size"
+            label='Camera: view, position, target, size — or "continue" to start where the last 3D scene ended'
             value={block.camera}
-            schema={Stage3dCameraSchema}
+            schema={Stage3dCameraFieldSchema}
             onChange={(camera) => set({ camera })}
           />
           <JsonField

@@ -262,6 +262,7 @@ A line:
 | `width`       | Line width. `0` hides the line, which is useful for a fill or moving dots alone. Default `6`.                                                                                                                              |
 | `seconds`     | How long it takes to draw. Default `0.8`.                                                                                                                                                                                  |
 | `at`          | Seconds into the scene to start. Default: when the one before it ends.                                                                                                                                                     |
+| `out`         | Optional: seconds into the scene that it fades away again, so a drawing can explain a thing in parts without keeping every part on screen.                                                                                 |
 | `fill`        | Optional: a tone that fades in inside the shape as it's drawn                                                                                                                                                              |
 | `fillOpacity` | How solid that fill ends up, `0` to `1`. Default `1`.                                                                                                                                                                      |
 | `group`       | Optional: a name. Lines and labels with the same name stay together when the drawing is laid out for 9:16. |
@@ -273,7 +274,7 @@ A label:
 | ----------------------- | ----------------------------------------------------------------------------- |
 | `text`, `x`, `y`        | The words, and where their left end sits. Labels don't wrap: split long ones. |
 | `size`                  | Default `56`                                                                  |
-| `tone`, `seconds`, `at` | As for a line                                                                 |
+| `tone`, `seconds`, `at`, `out` | As for a line                                                          |
 | `group`                 | As for a line |
 | `mono`                  | `true` draws it in the theme's mono font with ligatures off, for code and commands learners must read exactly. Default `false`. |
 
@@ -285,7 +286,10 @@ A 3D scene as data: actors, a timeline, a camera and a world. It fills the whole
 |---|---|---|---|
 | `actors` | array | required | What's in the scene, each with a `kind` and an `id` |
 | `timeline` | array | `[]` | What happens: `at`, `actor`, then `move`, `clip`, `open` and so on |
-| `camera` | object | isometric | `view`, `position`, `target`, `size`, `fov`, `tallZoom` |
+| actor `surface` | numbers | see below | `color`, `rough`, `metal`, `coat`, `glow`, plus `through` (glass), `ior`, `thickness`, `sheen` (velvet, wool), `iridescence` (soap, oil, anodised metal) and `anisotropy` (brushed metal). |
+| model `surface` | object | — | The same settings, each optional, laid over every material the model brought. Only what is written changes, so its textures survive — this is how a model is brought to the project's colours. |
+| `world.env` | path | built-in room | A `.hdr` or `.exr` in the project, used as the light around everything. Every light mode gets image-based lighting either way. |
+| `camera` | object or `"continue"` | isometric | `view`, `position`, `target`, `size`, `fov`, `tallZoom`. `"continue"` starts where the previous 3D scene's camera ended, for a match cut. |
 | `world` | object | day | `light`, `background`, `gradient`, `floor`, `exposure`, `shadowReach` |
 | `at` | number | `0` | Seconds into the scene that it appears and its timeline starts |
 
