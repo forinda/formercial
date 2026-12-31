@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest'
 import { TRANSITIONS } from '@/core/project/project'
-import { defaultSeconds, transitionEffect } from './transitions'
+import {
+  TRANSITION_SPECS,
+  defaultSeconds,
+  defineTransition,
+  openingEffect,
+  transitionEffect,
+} from './transitions'
 
 const W = 1920
 const H = 1080
@@ -83,5 +89,54 @@ describe('transitionEffect', () => {
     expect(transitionEffect('flip', 0.25, W, H).outgoing!.transform).toContain('rotateY(45.0deg)')
     expect(transitionEffect('flip', 0.75, W, H).outgoing).toEqual({ opacity: 0 })
     expect(transitionEffect('flip', 1, W, H).incoming.transform).toContain('rotateY(0.0deg)')
+  })
+})
+
+describe('the transition registry', () => {
+  test('it holds exactly the transitions the schema allows', () => {
+    // The schema's list and the registry are separate on purpose — core does not
+    // depend on the player — so this is what stops them drifting. It fails both
+    // ways: a name added to TRANSITIONS with no spec, and a spec with no name.
+    expect([...TRANSITION_SPECS].map((t) => t.name).sort()).toEqual([...TRANSITIONS].sort())
+  })
+
+  test('every transition carries its own duration', () => {
+    // There used to be a separate table of the slow ones, kept in step by hand.
+    for (const t of TRANSITION_SPECS) {
+      expect(t.defaultSeconds, t.name).toBeGreaterThan(0)
+      expect(defaultSeconds(t.name), t.name).toBe(t.defaultSeconds)
+    }
+  })
+
+  test('a transition says for itself what it does as the opening scene', () => {
+    // This was a list of four names in a conditional. The four that need an old
+    // picture to break or turn away from show the scene instead.
+    const opens = TRANSITION_SPECS.filter((t) => t.opening).map((t) => t.name)
+    expect(opens.sort()).toEqual(['break', 'crumble', 'flip', 'shatter'])
+    for (const name of opens) {
+      expect(openingEffect(name, 0.5, W, H), name).toEqual({ incoming: {} })
+    }
+    // The rest play over the stage, exactly as they do between scenes.
+    for (const t of TRANSITION_SPECS.filter((x) => !x.opening)) {
+      expect(openingEffect(t.name, 0.5, W, H), t.name).toEqual(transitionEffect(t.name, 0.5, W, H))
+    }
+  })
+
+  test('defineTransition hands back what it was given, so a plugin can hold one', () => {
+    const spec = defineTransition({
+      name: 'fade',
+      defaultSeconds: 2,
+      effect: () => ({ incoming: { opacity: 1 } }),
+    })
+    expect(spec.defaultSeconds).toBe(2)
+    expect(spec.effect(0.5, W, H)).toEqual({ incoming: { opacity: 1 } })
+  })
+
+  test('an unregistered name renders a cut rather than nothing at all', () => {
+    // Unreachable through the schema today; reachable the moment a project names
+    // a transition a plugin has not registered, and a missing frame is worse
+    // than a cut.
+    const unknown = 'luma-wipe' as (typeof TRANSITIONS)[number]
+    expect(transitionEffect(unknown, 0.5, W, H)).toEqual(transitionEffect('cut', 0.5, W, H))
   })
 })
