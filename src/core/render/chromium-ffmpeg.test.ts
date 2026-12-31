@@ -26,10 +26,11 @@ import type { RenderJob } from './driver'
 const PAGE = `<!doctype html><body style="margin:0"><div id="n" style="font:40px sans-serif;color:#fff">0</div><script>
 const fail = location.search.includes('fail')
 const solid = location.search.includes('solid')
+const strobe = location.search.includes('strobe')
 let t = 0
 window.formercial = {
   ready: document.fonts.ready.then(() => {}),
-  frame(x) { t = x; document.body.style.background = solid ? '#0d2226' : 'hsl(' + Math.round(x * 90) + ',60%,40%)'; n.textContent = solid ? '' : x.toFixed(2) },
+  frame(x) { t = x; document.body.style.background = strobe ? (Math.floor(x * 20) % 2 ? '#fff' : '#000') : solid ? '#0d2226' : 'hsl(' + Math.round(x * 90) + ',60%,40%)'; n.textContent = solid || strobe ? '' : x.toFixed(2) },
   errors() { return fail && t >= 1 ? { b: 'boom' } : {} },
 }
 </script></body>`
@@ -184,6 +185,56 @@ describe('chromium-ffmpeg', () => {
     // And the pieces are cleaned up, not left beside the delivered file.
     expect(readdirSync(join(splitDir, 'renders')).filter((f) => /part/.test(f))).toEqual([])
   }, 120_000)
+
+  test('the shutter averages what happens between delivered frames', async (ctx) => {
+    if (!ready) return ctx.skip()
+    // The page strobes black and white 20 times a second. At 10 fps every
+    // delivered frame samples the same phase of it, so without a shutter the
+    // video is black throughout: the strobe is invisible, which is what
+    // strobing means. Capturing twice per frame and averaging makes every
+    // frame grey.
+    //
+    // Per frame, not averaged over the video: a mean cannot tell a grey frame
+    // from a black one next to a white one, and the first version of this test
+    // passed with the filter taken out for exactly that reason.
+    const frames = async (sub: number) => {
+      const dir = mkdtempSync(join(tmpdir(), 'formercial-test-'))
+      const out = await chromiumFfmpeg.render(
+        { ...job(dir, `${base}?strobe=1`), subframes: sub },
+        dir,
+        () => {},
+      )
+      const raw = execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-i',
+        join(dir, out.mp4),
+        '-vf',
+        'crop=2:2:400:900',
+        '-f',
+        'rawvideo',
+        '-pix_fmt',
+        'gray',
+        '-',
+      ])
+      // Four pixels a frame. tmix's first output comes before its window has
+      // filled, so the opening frame is unblended whatever the shutter is —
+      // one frame of a render, and the price of not buffering ahead of it.
+      return Array.from({ length: Math.floor(raw.length / 4) }, (_, i) =>
+        Math.round(raw.subarray(i * 4, i * 4 + 4).reduce((a, b) => a + b, 0) / 4),
+      ).slice(1)
+    }
+
+    const off = await frames(1)
+    expect(Math.max(...off), `no shutter should stay black, read ${off.join()}`).toBeLessThan(24)
+
+    const on = await frames(2)
+    expect(Math.min(...on), `every frame should be grey, read ${on.join()}`).toBeGreaterThan(100)
+    expect(Math.max(...on), `every frame should be grey, read ${on.join()}`).toBeLessThan(160)
+    // And the delivered rate is the one asked for: the extra captures are
+    // averaged away, not left in the file as twice the frames.
+    expect(on.length).toBe(off.length)
+  }, 180_000)
 
   test('the picture is converted with the matrix it is tagged with', async (ctx) => {
     if (!ready) return ctx.skip()

@@ -22,6 +22,15 @@ export const FormercialSettings = defineSettings(
         .describe('Where project history is kept; default under .formercial/, which git ignores'),
       voice: z.string().min(1).default('en-US-AvaNeural').describe('Voice for new projects'),
       fps: fps.default(30).describe('Render frame rate unless a render asks for another, 1 to 60'),
+      subframes: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(8)
+        .default(1)
+        .describe(
+          'Frames captured per delivered frame and averaged into it, for motion blur. 1 is off; each step above costs that many times the capture time',
+        ),
       driver: z
         .string()
         .min(1)

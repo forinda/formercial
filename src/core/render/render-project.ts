@@ -41,6 +41,7 @@ export async function renderProject(opts: {
         slug,
         format,
         fps: opts.fps ?? FormercialSettings.get().fps,
+        subframes: FormercialSettings.get().subframes,
         seconds: opts.seconds,
         timeline,
         renderUrl: `${opts.origin}/p/${slug}/render/${formatToken(format)}`,
