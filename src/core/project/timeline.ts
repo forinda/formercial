@@ -22,7 +22,16 @@ export type Clip = {
    */
   gain?: number
 }
-export type TimelineScene = { id: string; start: number; length: number; clip?: Clip }
+/** A sound laid over a scene, at a time measured from the scene's own start. */
+export type TimelineSound = { file: string; at: number; volume: number }
+
+export type TimelineScene = {
+  id: string
+  start: number
+  length: number
+  clip?: Clip
+  sounds?: TimelineSound[]
+}
 export type Timeline = { scenes: TimelineScene[]; total: number }
 
 // Tenths of a second, as integers, so starts don't drift over many scenes.
@@ -50,6 +59,9 @@ export function resolveTimeline(
     )
     const entry: TimelineScene = { id: scene.id, start: at / 10, length: length / 10 }
     if (clip) entry.clip = clip
+    // Kept scene-relative here as well: the graph adds the scene's start, so a
+    // scene that grows or moves takes its sounds with it.
+    if (scene.sounds.length) entry.sounds = scene.sounds
     at += length
     return entry
   })

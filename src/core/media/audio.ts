@@ -180,7 +180,7 @@ export function audioGraph(
   music?: { input: number; volume: number; duck: number; copies?: number; overlap?: number },
 ): { filter: string; inputs: string[] } {
   const voiced = timeline.scenes.filter((s) => s.clip)
-  const inputs = voiced.map((s) => s.clip!.path)
+  const inputs: string[] = voiced.map((s) => s.clip!.path)
   const parts = voiced.map((s, i) => {
     // A recording's dead air is cut here rather than from the file, so the take
     // stays whole on disk. asetpts restarts the timestamps, or adelay would
@@ -199,14 +199,61 @@ export function audioGraph(
     ? `${voiced.map((_, i) => `[v${i}]`).join('')}amix=inputs=${voiced.length}:normalize=0`
     : ''
 
+  // Sounds laid over the scenes. Their `at` is measured from the scene's own
+  // start, so the scene's start is added here and nowhere else: a scene that
+  // grows or moves takes its sounds with it.
+  const hits = timeline.scenes.flatMap((s) =>
+    (s.sounds ?? []).map((x) => ({ file: x.file, volume: x.volume, start: s.start + x.at })),
+  )
+  const files = [...new Set(hits.map((h) => h.file))]
+  inputs.push(...files)
+
+  const sfx: string[] = []
+  const fxLabels: string[] = []
+  files.forEach((file, f) => {
+    const uses = hits.filter((h) => h.file === file)
+    const input = voiced.length + 1 + f
+    // One read, however many times the sound is used: asplit hands out copies of
+    // the decoded stream rather than opening the file again for each hit.
+    const taps = uses.map((_, u) => `[f${f}_${u}]`)
+    if (uses.length > 1) sfx.push(`[${input}:a]asplit=${uses.length}${taps.join('')}`)
+    uses.forEach((use, u) => {
+      const label = `e${fxLabels.length}`
+      const from = uses.length > 1 ? taps[u] : `[${input}:a]`
+      const level = use.volume === 1 ? '' : `volume=${use.volume.toFixed(2)},`
+      sfx.push(`${from}${FORMAT},${level}adelay=${Math.round(use.start * 1000)}:all=1[${label}]`)
+      fxLabels.push(`[${label}]`)
+    })
+  })
+
+  /**
+   * Lay the sounds over a finished chain, before the ceiling closes it off.
+   *
+   * They go in after the normaliser, so `volume` means the file's own level and
+   * not a share of the programme's. Nothing guarantees that effects do not
+   * overlap each other or the voice, which is exactly why the limiter in
+   * `delivered` is no longer optional.
+   */
+  const out = (chain: string): string[] =>
+    fxLabels.length === 0
+      ? delivered(timeline.total, chain)
+      : [
+          ...sfx,
+          ...delivered(
+            timeline.total,
+            `${chain}[prefx];[prefx]${fxLabels.join('')}` +
+              `amix=inputs=${fxLabels.length + 1}:normalize=0:duration=longest`,
+          ),
+        ]
+
   if (!music) {
     // Nothing spoken and no bed: the picture used to carry an exactly silent
     // track, which is the worst case this tone exists for.
-    if (!voice) return { filter: delivered(timeline.total, TONE(timeline.total)).join(';'), inputs }
+    if (!voice) return { filter: out(TONE(timeline.total)).join(';'), inputs }
     // The voice ends with the last clip, but the picture holds on after it.
     // Unpadded, the audio stream stops there, short of the video.
     return {
-      filter: [...parts, ...delivered(timeline.total, `${voice},apad,${NORMALISE}`)].join(';'),
+      filter: [...parts, ...out(`${voice},apad,${NORMALISE}`)].join(';'),
       inputs,
     }
   }
@@ -221,8 +268,7 @@ export function audioGraph(
     return {
       filter: [
         ...src.parts,
-        ...delivered(
-          timeline.total,
+        ...out(
           `${src.label}${FORMAT},atrim=0:${timeline.total},${NORMALISE},` +
             `volume=${music.volume},${fades(timeline.total)}`,
         ),
@@ -251,8 +297,7 @@ export function audioGraph(
       `[vkey]apad,${NORMALISE}[vkeyed]`,
       `${bed}[bed]`,
       `[bed][vkeyed]sidechaincompress=threshold=${THRESHOLD}:ratio=${ratio}:attack=20:release=${RELEASE}[ducked]`,
-      ...delivered(
-        timeline.total,
+      ...out(
         `[vmix][ducked]amix=inputs=2:normalize=0:duration=longest,` +
           `${NORMALISE},${fades(timeline.total)}`,
       ),

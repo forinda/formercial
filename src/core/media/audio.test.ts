@@ -844,3 +844,191 @@ describe('audioGraph, run through ffmpeg', () => {
     expect([rate, channels]).toEqual([48_000, 2])
   }, 60_000)
 })
+
+describe('sounds laid over the scenes', () => {
+  const withSounds = (...scenes: { start: number; length: number; sounds?: unknown[] }[]) => ({
+    scenes: scenes.map((s, i) => ({
+      id: String.fromCharCode(97 + i),
+      start: s.start,
+      length: s.length,
+      ...(s.sounds ? { sounds: s.sounds } : {}),
+    })),
+    total: scenes.reduce((t, s) => t + s.length, 0),
+  })
+
+  test("a sound's time is measured from its own scene, not from the video", () => {
+    const { filter, inputs } = audioGraph(
+      withSounds(
+        { start: 0, length: 2 },
+        { start: 2, length: 2, sounds: [{ file: 'media/hit.mp3', at: 0.5, volume: 1 }] },
+      ) as never,
+    )
+    expect(inputs).toEqual(['media/hit.mp3'])
+    // 2 s into the video, 0.5 s into the scene. Re-timing the scene moves it.
+    expect(filter).toContain('adelay=2500:all=1')
+  })
+
+  test('one file used several times is read once', () => {
+    const hit = (at: number) => ({ file: 'media/hit.mp3', at, volume: 1 })
+    const { filter, inputs } = audioGraph(
+      withSounds({ start: 0, length: 4, sounds: [hit(0), hit(1), hit(2)] }) as never,
+    )
+    // One input, not three, and asplit hands out the decoded copies.
+    expect(inputs).toEqual(['media/hit.mp3'])
+    expect(filter).toContain('asplit=3')
+    expect(filter).toContain('adelay=0:all=1')
+    expect(filter).toContain('adelay=1000:all=1')
+    expect(filter).toContain('adelay=2000:all=1')
+  })
+
+  test('a single use needs no split', () => {
+    const { filter } = audioGraph(
+      withSounds({
+        start: 0,
+        length: 2,
+        sounds: [{ file: 'media/hit.mp3', at: 0, volume: 1 }],
+      }) as never,
+    )
+    expect(filter).not.toContain('asplit=1')
+  })
+
+  test('the files come after the clips, so the music still lands on its own input', () => {
+    const t = {
+      scenes: [
+        {
+          id: 'a',
+          start: 0,
+          length: 2,
+          clip: { path: 'voice/a.mp3', seconds: 2 },
+          sounds: [{ file: 'media/hit.mp3', at: 0, volume: 1 }],
+        },
+      ],
+      total: 2,
+    }
+    const { inputs } = audioGraph(t as never)
+    expect(inputs).toEqual(['voice/a.mp3', 'media/hit.mp3'])
+    // The caller numbers the music from inputs.length, so a sound taking an
+    // input of its own has to be counted there or the bed reads the wrong file.
+    const { filter } = audioGraph(t as never, { input: inputs.length + 1, volume: 0.3, duck: 0.35 })
+    expect(filter).toContain('[3:a]')
+    expect(filter).toContain('[2:a]')
+  })
+
+  test('the ceiling still closes the graph, with the effects inside it', () => {
+    const { filter } = audioGraph(
+      withSounds({
+        start: 0,
+        length: 2,
+        sounds: [{ file: 'media/hit.mp3', at: 0, volume: 1 }],
+      }) as never,
+    )
+    // Nothing promises effects do not overlap each other or the voice, so the
+    // limiter is the only thing standing between a stack of hits and a clipped
+    // mix: it has to come after them, not before.
+    expect(filter.indexOf('[e0]')).toBeLessThan(filter.indexOf('alimiter'))
+    expect(filter.trimEnd().endsWith('[aout]')).toBe(true)
+  })
+
+  test('volume is left out when the file is to play as it is', () => {
+    const { filter } = audioGraph(
+      withSounds({
+        start: 0,
+        length: 2,
+        sounds: [{ file: 'media/hit.mp3', at: 0, volume: 1 }],
+      }) as never,
+    )
+    expect(filter).not.toContain('volume=1.00')
+    const quieter = audioGraph(
+      withSounds({
+        start: 0,
+        length: 2,
+        sounds: [{ file: 'media/hit.mp3', at: 0, volume: 0.4 }],
+      }) as never,
+    ).filter
+    expect(quieter).toContain('volume=0.40')
+  })
+})
+
+describe('a sound in a real render', () => {
+  test('the hit lands in the second the scene asked for, and nowhere else', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'formercial-sfx-'))
+    const hit = join(dir, 'hit.wav')
+    const out = join(dir, 'out.mp4')
+    // Half a second of tone, to be dropped two seconds in.
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=f=880:r=48000:d=0.5',
+      hit,
+    ])
+
+    const total = 4
+    // No voice and no music, so anything above the room tone is the hit.
+    const graph = audioGraph({
+      scenes: [
+        { id: 'a', start: 0, length: 2 },
+        { id: 'b', start: 2, length: 2, sounds: [{ file: hit, at: 0, volume: 1 }] },
+      ],
+      total,
+    } as never)
+    expect(graph.inputs).toEqual([hit])
+
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      `color=black:s=64x64:d=${total}`,
+      ...graph.inputs.flatMap((f) => ['-i', f]),
+      '-filter_complex',
+      graph.filter,
+      '-map',
+      '0:v',
+      '-map',
+      '[aout]',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '192k',
+      '-t',
+      String(total),
+      out,
+    ])
+
+    // The room tone sits around -55 dB and the hit far above it, so where the
+    // file is not silent at -40 dB is where the hit is.
+    const log = spawnSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-nostats',
+        '-i',
+        out,
+        '-af',
+        'silencedetect=noise=-40dB:d=0.1',
+        '-f',
+        'null',
+        '-',
+      ],
+      { encoding: 'utf8' },
+    ).stderr
+    const ends = [...log.matchAll(/silence_end:\s*([\d.]+)/g)].map((m) => Number(m[1]))
+    const starts = [...log.matchAll(/silence_start:\s*([\d.]+)/g)].map((m) => Number(m[1]))
+
+    // Quiet from the top, loud from 2 s — where the scene starts — and quiet
+    // again half a second later, which is the length of the sound. (The encoder
+    // reports one more boundary at the end of the file; only the first pair is
+    // the sound.)
+    expect(ends[0]!, `hit starts at ${ends[0]} (ends ${ends.join(', ')})`).toBeGreaterThan(1.9)
+    expect(ends[0]!).toBeLessThan(2.15)
+    const stops = starts.find((x) => x > ends[0]!)
+    expect(stops, `hit ends at ${stops} (starts ${starts.join(', ')})`).toBeGreaterThan(2.4)
+    expect(stops!).toBeLessThan(2.7)
+  }, 60_000)
+})

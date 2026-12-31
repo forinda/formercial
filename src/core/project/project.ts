@@ -838,6 +838,24 @@ const sceneBase = {
    * take recorded somewhere the measurement reads wrong.
    */
   gain: z.number().min(-12).max(12).default(0),
+  /**
+   * Sounds laid over this scene: a whoosh on its entrance, a key tick, a hit.
+   *
+   * `at` is measured from the scene's own start, so re-timing a scene keeps its
+   * sounds attached to what they are for instead of drifting off it.
+   */
+  sounds: z
+    .array(
+      z.object({
+        /** A file in the project, like `media/whoosh.mp3`. */
+        file: z.string().min(1),
+        /** Seconds into the scene. */
+        at: z.number().min(0).default(0),
+        /** Its level, 1 being the file as it is. */
+        volume: z.number().min(0).max(4).default(1),
+      }),
+    )
+    .default([]),
 }
 
 const SceneSchema = z.discriminatedUnion('kind', [
