@@ -8,6 +8,7 @@ import {
   reply,
   type RequestContext,
   Inject,
+  ProblemException,
 } from '@forinda/kickjs'
 import { McpTool } from '@forinda/kickjs-mcp'
 import { z } from 'zod'
@@ -17,7 +18,7 @@ import { ProjectEvents } from '../services/project-events.service'
 import { WORKSPACE } from '../tokens'
 import { CreateProjectUseCase } from '../use-cases/create-project.use-case'
 import { GetProjectUseCase } from '../use-cases/get-project.use-case'
-import { SetTrustUseCase } from '../use-cases/set-trust.use-case'
+import { SetTrustUseCase, TrustMovedOn } from '../use-cases/set-trust.use-case'
 import { UpdateProjectUseCase } from '../use-cases/update-project.use-case'
 
 @Controller()
@@ -93,7 +94,18 @@ export class ProjectsController {
 
   @Post('/:slug/trust')
   async setTrust(ctx: RequestContext) {
-    await this.setTrustUseCase.execute(ctx.params.slug, ctx.body?.trusted === true)
+    try {
+      await this.setTrustUseCase.execute(
+        ctx.params.slug,
+        ctx.body?.trusted === true,
+        typeof ctx.body?.version === 'string' ? ctx.body.version : undefined,
+      )
+    } catch (err) {
+      // 409, the same answer a stale write gets, carrying the version to reload.
+      if (err instanceof TrustMovedOn)
+        throw new ProblemException({ status: 409, detail: err.message, version: err.version })
+      throw err
+    }
     return reply.noContent()
   }
 

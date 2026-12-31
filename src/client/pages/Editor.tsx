@@ -57,6 +57,7 @@ export default function Editor(props: {
   // project with plugins and no custom scenes was blocked by the gate with no
   // banner to lift it, so there was no way to consent at all.
   const pluginIds = (project.plugins ?? []).map((p) => p.use)
+  const [trustStale, setTrustStale] = useState('')
   const hasCode = hasCustom || pluginIds.length > 0
 
   // Ctrl+Z in a text field is that field's own undo; everywhere else it's the project's.
@@ -154,20 +155,30 @@ export default function Editor(props: {
             </p>
             <Button
               size="sm"
-              // Not while a save is in flight or the project has moved on: trust
-              // is recorded against whatever is on disk when the request lands,
-              // and that should be the code this banner was describing.
-              disabled={status === 'saving' || status === 'conflict'}
+              // Only from a settled project. Trust is recorded against what is on
+              // disk when the request lands, so pressing this mid-save, after an
+              // error, or once the project has moved on could authorise something
+              // other than the code this banner was describing.
+              disabled={status !== 'saved'}
               onClick={async () => {
-                await api(`/api/v1/projects/${props.slug}/trust`, {
-                  method: 'POST',
-                  json: { trusted: true },
-                })
+                setTrustStale('')
+                try {
+                  await api(`/api/v1/projects/${props.slug}/trust`, {
+                    method: 'POST',
+                    // The version the editor was showing. The server refuses if the
+                    // project on disk is no longer that one, so a decision cannot
+                    // land against code nobody read.
+                    json: { trusted: true, version },
+                  })
+                } catch (err) {
+                  setTrustStale((err as Error).message)
+                }
                 await session.refresh()
               }}
             >
-              {status === 'conflict' ? 'Reload before trusting' : 'Trust and run them'}
+              {status === 'saved' ? 'Trust and run them' : 'Reload before trusting'}
             </Button>
+            {trustStale && <p className="w-full text-xs text-destructive">{trustStale}</p>}
           </div>
         )}
 
