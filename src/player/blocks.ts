@@ -43,7 +43,8 @@ export interface BlockDef<B extends Block> {
  * long it needs; its CSS, per-format overrides and editor fields follow, each in
  * its own step, until a block type is one unit instead of a row in four tables.
  */
-export const defineBlock = <T extends Block['type']>(spec: BlockDef<Of<T>>) => spec
+export const defineBlock = <T extends Block['type']>(spec: BlockDef<Of<T>> & { type: T }) =>
+  spec as BlockDef<Of<T>>
 
 const REVEAL = 0.4
 const DEFAULT_CPS = 34
