@@ -149,6 +149,8 @@ export const RunFilesSchema = z
   .array(z.strictObject({ name: z.string().min(1).max(60), source: z.string() }))
   .max(5)
   .default([])
+/** The same for an editor block, whose extra files are context beside the one being typed. */
+export const CodeFilesSchema = RunFilesSchema
 
 /** What the editor checks a typed run block's steps against. */
 const runValue = z.union([z.string(), z.number()])
@@ -834,6 +836,15 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     cps: z.number().positive().optional(),
     /** Lines in view. Longer code scrolls as it's typed. */
     rows: z.number().int().min(3).max(60).default(14),
+    /**
+     * The other files to show beside this one, already written.
+     *
+     * Explaining how two files relate by switching tabs asks the viewer to
+     * hold the other one in their head. Beside each other, they can look.
+     */
+    files: CodeFilesSchema,
+    /** Side by side when the frame is wide enough; false keeps the tab strip. */
+    split: z.boolean().default(true),
   }),
   z.object({
     type: z.literal('array'),
@@ -859,6 +870,8 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
       source: z.string(),
       /** More tabs after the first, which is `file` and `source`. */
       files: RunFilesSchema,
+      /** Side by side when the frame is wide enough; false keeps the tab strip. */
+      split: z.boolean().default(true),
       /** Lines in view; the current line is kept in view. */
       rows: z.number().int().min(3).max(60).default(14),
       /** What shows beside the code. */

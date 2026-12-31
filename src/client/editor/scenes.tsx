@@ -191,7 +191,15 @@ const BLANK: { [T in Block['type']]: Extract<Block, { type: T }> } = {
   headline: { type: 'headline', text: 'Headline', accent: '' },
   text: { type: 'text', text: 'Some text.' },
   code: { type: 'code', lang: 'ts', label: 'file.ts', source: 'const hello = "world"' },
-  editor: { type: 'editor', file: 'main.py', lang: 'py', source: 'print("hello")', rows: 14 },
+  editor: {
+    type: 'editor',
+    file: 'main.py',
+    lang: 'py',
+    source: 'print("hello")',
+    rows: 14,
+    files: [],
+    split: true,
+  },
   array: {
     type: 'array',
     count: true,
@@ -211,6 +219,7 @@ const BLANK: { [T in Block['type']]: Extract<Block, { type: T }> } = {
   },
   run: {
     type: 'run',
+    split: true,
     file: 'main.c',
     lang: 'c',
     source: 'int main(void) {\n  printf("hi\\n");\n}',
