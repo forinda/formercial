@@ -174,7 +174,9 @@ export const chromiumDriver = ({
     // knows nothing about it, because a frame is a pure function of its time.
     const sub = Math.max(1, Math.round(job.subframes ?? 1))
     const rate = job.fps * sub
-    const frames = Math.round(total * rate)
+    // Whole groups only: a delivered frame is the average of its own `sub`
+    // captures, so a part-group at the end would be averaged with nothing.
+    const frames = Math.round(total * job.fps) * sub
     // Local time repeats when clocks go back, and two renders can share a second: never overwrite one.
     const base = `renders/${job.format.replace(':', 'x')}-${stamp()}`
     let name = base
@@ -199,9 +201,24 @@ export const chromiumDriver = ({
         overlap: bed!.overlap,
       },
     )
-    // tmix averages each group of `sub` frames and fps= keeps one per group, so
-    // a delivered frame covers the whole interval instead of one instant of it.
-    const shutter = sub > 1 ? `tmix=frames=${sub},fps=${job.fps},` : ''
+    // tmix averages the last `sub` captures at every capture, so a delivered
+    // frame covers its whole interval instead of one instant of it.
+    //
+    // `select` and not `fps`: fps rounds a timestamp to the nearest output frame,
+    // which for two captures a frame keeps capture 0, then 2, then 4 — each the
+    // average of one group's last capture and the next group's first. Picking the
+    // last capture of each group (n+1 divisible by sub) takes exactly the group
+    // the frame is made of, and makes the seam between parallel segments
+    // disappear too: a segment's own first group is complete by then, where its
+    // first capture had nothing behind it to blend with.
+    //
+    // `setpts` spaces the kept frames at the delivered rate, and the `fps` after
+    // it has nothing left to resample: it writes that rate into the stream, which
+    // otherwise says the capture rate and makes a player show every frame twice.
+    const shutter =
+      sub > 1
+        ? `tmix=frames=${sub},select=not(mod(n+1\\,${sub})),setpts=N/${job.fps}/TB,fps=${job.fps},`
+        : ''
     const inputs: string[] = [
       // Local inputs only, so a crafted upload cannot make ffmpeg fetch
       // anything. "fd" is needed as well now: frames arrive on stdin, which

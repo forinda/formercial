@@ -217,12 +217,12 @@ describe('chromium-ffmpeg', () => {
         'gray',
         '-',
       ])
-      // Four pixels a frame. tmix's first output comes before its window has
-      // filled, so the opening frame is unblended whatever the shutter is —
-      // one frame of a render, and the price of not buffering ahead of it.
+      // Four pixels a frame. Every frame, the first included: the shutter keeps
+      // the last capture of each group, by which point tmix's window holds that
+      // whole group and nothing from before it.
       return Array.from({ length: Math.floor(raw.length / 4) }, (_, i) =>
         Math.round(raw.subarray(i * 4, i * 4 + 4).reduce((a, b) => a + b, 0) / 4),
-      ).slice(1)
+      )
     }
 
     const off = await frames(1)
