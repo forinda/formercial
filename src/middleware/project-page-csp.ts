@@ -30,7 +30,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 // 'unsafe-eval' is required, not an oversight: compiling a project's own blocks
 // with new Function is how this app draws them. 'unsafe-inline' for style
 // because a plugin ships its own CSS, and the app's styles are injected.
-const POLICY = [
+export const APP_POLICY = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-eval' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
@@ -51,21 +51,13 @@ const POLICY = [
   "frame-ancestors 'none'",
 ].join('; ')
 
-/**
- * Routes that serve someone else's file and set their own, stricter policy
- * ("sandbox", with no origin of their own). This must never replace one of
- * those with something more permissive, so it leaves them alone rather than
- * relying on the handler to win a header race.
- */
-const OWN_STRICTER_POLICY = /^\/(tools|signing|signatures)\b|^\/p\/[^/]+\/file\//i
-
-export function setsOwnPolicy(url: string): boolean {
-  return OWN_STRICTER_POLICY.test(url.split('?')[0] ?? '')
-}
-
 export function projectPageCsp() {
   return (req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => {
-    if (!setsOwnPolicy(req.url ?? '')) res.setHeader('content-security-policy', POLICY)
+    // Every response, with no path list to drift out of step with the routes.
+    // A handler that serves someone else's bytes sets its own, stricter
+    // "sandbox" policy on its Response, and that replaces this one — asserted
+    // by tools.test.ts, which checks for "sandbox" on a file route.
+    res.setHeader('content-security-policy', APP_POLICY)
     next()
   }
 }
