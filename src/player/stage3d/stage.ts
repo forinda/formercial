@@ -3,7 +3,10 @@
 // so any moment can be drawn in any order.
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { LATHE_MAX_SAMPLES } from '@/core/project/project'
 import type { BlockCtx } from '../blocks'
 import { type Built, actorBuilder, registerActorBuilder } from './actors'
@@ -387,6 +390,31 @@ function buildPerson(a: Extract<Actor, { kind: 'person' }>): Built {
   return { root, mixer: new Animator(root, CLIPS) }
 }
 
+/**
+ * A GLTF loader that can read what exporters actually produce.
+ *
+ * Blender's "compress" checkbox is DRACO, nearly every optimised Sketchfab
+ * asset is DRACO or Meshopt, and compressed textures are KTX2. Without the
+ * three decoders each of those failed with one generic error, so a model either
+ * happened to be exported exactly right or could not be used at all.
+ *
+ * The decoders are the copies inside the installed three package, served by
+ * ThreeController: DRACO and KTX2 fetch theirs at runtime by a fixed filename,
+ * so they cannot be bundled. Meshopt is a module and is simply imported.
+ *
+ * Built per model rather than kept: a loader holds its decoder's worker, and a
+ * project with one model should not pay for a decoder it never uses.
+ */
+function loader(manager: THREE.LoadingManager): GLTFLoader {
+  const gltf = new GLTFLoader(manager)
+  gltf.setDRACOLoader(new DRACOLoader(manager).setDecoderPath('/three/draco/'))
+  gltf.setKTX2Loader(
+    new KTX2Loader(manager).setTranscoderPath('/three/basis/').detectSupport(renderer()),
+  )
+  gltf.setMeshoptDecoder(MeshoptDecoder)
+  return gltf
+}
+
 async function buildModel(a: Extract<Actor, { kind: 'model' }>, ctx: BlockCtx): Promise<Built> {
   const manager = new THREE.LoadingManager()
   const own = ctx.fileUrl(a.path)
@@ -394,9 +422,15 @@ async function buildModel(a: Extract<Actor, { kind: 'model' }>, ctx: BlockCtx): 
     if (!modelMayLoad(url, own, location.href)) throw new Error('points outside the file')
     return url
   })
-  const gltf = await new GLTFLoader(manager).loadAsync(own).catch(() => {
-    throw new Error(`can't load ${a.path}: it's missing, damaged, or uses files outside itself`)
-  })
+  const gltf = await loader(manager)
+    .loadAsync(own)
+    .catch(() => {
+      throw new Error(
+        `can't load ${a.path}: it's missing, damaged, or is a .gltf with its data and textures ` +
+          `beside it. Only a self-contained .glb works here — export it as one, or pack it with ` +
+          `gltf-pack.`,
+      )
+    })
   gltf.scene.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = o.receiveShadow = true
   })

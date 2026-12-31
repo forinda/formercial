@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { parseProject } from '@/core/project/project'
 import { modelMayLoad } from './model-url'
 
 const page = 'http://127.0.0.1:3000/render/demo'
@@ -34,5 +35,52 @@ describe('what a model may load', () => {
   test('nothing that is not a web address', () => {
     expect(may('file:///etc/passwd')).toBe(false)
     expect(may('http://[bad')).toBe(false)
+  })
+})
+
+describe('what a model path may be', () => {
+  const modelAt = (path: string) =>
+    parseProject({
+      version: 1,
+      name: 'x',
+      formats: ['16:9'],
+      voice: { tts: 'en-US-AvaNeural', rate: '+0%' },
+      theme: {
+        colors: {
+          bg: '#000',
+          panel: '#000',
+          line: '#000',
+          fg: '#fff',
+          muted: '#fff',
+          accent: '#fff',
+          good: '#fff',
+          bad: '#fff',
+        },
+        fonts: { display: 'A', body: 'B', mono: 'C' },
+      },
+      scenes: [
+        {
+          id: 's',
+          kind: 'blocks',
+          caption: '',
+          blocks: [
+            {
+              type: 'stage3d',
+              actors: [{ kind: 'model', id: 'm', path, position: [0, 0, 0] }],
+              timeline: [],
+            },
+          ],
+        },
+      ],
+    })
+
+  test('a .glb is fine', () => {
+    expect(() => modelAt('media/robot.glb')).not.toThrow()
+  })
+
+  test('a .gltf is refused, and told why rather than left to guess', () => {
+    // It keeps its data and textures in files beside it, and a model loads with
+    // sibling fetches forbidden: one can never work here however valid it is.
+    expect(() => modelAt('media/robot.gltf')).toThrow(/self-contained \.glb/)
   })
 })

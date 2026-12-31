@@ -328,7 +328,14 @@ const BUILT_IN_ACTORS = z.discriminatedUnion('kind', [
     /** A self-contained .glb file in the project, with any animation clips it holds. */
     path: z
       .string()
-      .regex(/^media\/[\w./-]+\.glb$/)
+      // .glb only, and said so rather than left to a regex message: a .gltf
+      // keeps its data and textures in files beside it, and a model is loaded
+      // with sibling fetches forbidden, so one could never work here however
+      // valid it is.
+      .regex(
+        /^media\/[\w./-]+\.glb$/,
+        'a model is a self-contained .glb under media/ — a .gltf with its .bin and textures beside it cannot be loaded',
+      )
       .refine((p) => !p.includes('..'), 'a model path stays inside media/'),
   }),
 ])
