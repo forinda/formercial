@@ -46,6 +46,8 @@ This runs the built app, building it first if there's no `dist/`. **Run `pnpm bu
 | `list_presets` | The commercials a project can start from |
 | `list_projects` | Every commercial in the workspace |
 | `project_schema` | The JSON Schema of `project.json`, so an agent can write a valid one |
+| `check_project` | Whether a project would be accepted, without storing it: `{ ok, problems }`, each problem with its path, what is wrong, and the values a fixed field takes |
+| `resolve_timeline` | When each scene starts, how long it runs, and how long the whole video is — without rendering it |
 | `create_project` | A new commercial: `name`, and optionally a `preset` |
 | `get_project` | Its `project.json`, the `version` to send back, its voice clips, and whether it's `trusted` |
 | `update_project` | Replace `project.json`: `project` and `baseVersion` |
@@ -59,8 +61,15 @@ This runs the built app, building it first if there's no `dist/`. **Run `pnpm bu
 A typical run:
 
 1. `list_presets`, then `create_project` with one.
-2. `get_project`, change the text and code, then `update_project` with the `version` you read. If someone else changed it first, the update is refused and returns the `current` version: read again and redo the edit.
-3. `render_project`, then poll `get_renders` until the job is `done`. Rendering takes about 2–3 times the length of the spot.
+2. `get_project`, change the text and code, then `check_project` to see it would be accepted, then `update_project` with the `version` you read. If someone else changed it first, the update is refused and returns the `current` version: read again and redo the edit.
+3. `resolve_timeline` if the length matters to whoever asked — it answers in a call rather than in a render.
+4. `render_project`, then poll `get_renders` until the job is `done`. Rendering takes about 2–3 times the length of the spot.
+
+`check_project` catches two kinds of thing: a field of the wrong shape, where
+it names the path and the values that field takes, and the mistakes a schema
+cannot see — an overlay following an actor nobody placed, two actors with the
+same id. Both come back as problems rather than as a refused write with a
+half-written project behind it.
 
 ## What agents can't do
 

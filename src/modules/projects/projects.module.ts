@@ -5,6 +5,7 @@ import { createTrust } from '@/core/storage/trust'
 import { openWorkspace } from '@/core/storage/open'
 import formercialConfig from '@/formercial.config'
 import { AssetsController } from './controllers/assets.controller'
+import { CheckController } from './controllers/check.controller'
 import { DriversController } from './controllers/drivers.controller'
 import { HistoryController } from './controllers/history.controller'
 import { PresetsController } from './controllers/presets.controller'
@@ -36,6 +37,7 @@ export const ProjectsModule = defineModule({
         { path: '/drivers', controller: DriversController },
         { path: '/presets', controller: PresetsController },
         { path: '/project-schema', controller: SchemaController },
+        { path: '/check-project', controller: CheckController },
       ]
     },
   }),

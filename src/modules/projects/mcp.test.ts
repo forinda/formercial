@@ -91,6 +91,7 @@ describe('mcp tools', () => {
         .sort(),
     ).toEqual([
       'add_icon',
+      'check_project',
       'create_project',
       'get_project',
       'get_renders',
@@ -100,11 +101,65 @@ describe('mcp tools', () => {
       'list_projects',
       'project_schema',
       'render_project',
+      'resolve_timeline',
       'restore_revision',
       'search_icons',
       'update_project',
       'voice_project',
     ])
+  })
+
+  test('an agent can check a project before writing it, and is told what to write', async () => {
+    const { call } = await boot()
+    const good = await call('check_project', { project: starterProject('Fine') })
+    expect(good.json).toMatchObject({ ok: true, problems: [] })
+
+    const bad = await call('check_project', {
+      project: {
+        ...starterProject('Broken'),
+        scenes: [{ id: 'one', kind: 'blocks', caption: 'x', transition: 'teleport', blocks: [] }],
+      },
+    })
+    expect(bad.json.ok).toBe(false)
+    expect(bad.json.problems[0].at).toContain('transition')
+    // Nothing was stored: a check is not a write.
+    const after = await call('list_projects')
+    expect(after.json.find((p: { name: string }) => p.name === 'Broken')).toBeUndefined()
+  })
+
+  test('and is told when a 3D scene names an actor nobody placed', async () => {
+    // The schema cannot catch this one: every field is the right shape.
+    const { call } = await boot()
+    const checked = await call('check_project', {
+      project: {
+        ...starterProject('Stage'),
+        scenes: [
+          {
+            id: 'one',
+            kind: 'blocks',
+            caption: 'x',
+            blocks: [
+              {
+                type: 'stage3d',
+                actors: [{ kind: 'vector', id: 'v', from: 'ghost' }],
+              },
+            ],
+          },
+        ],
+      },
+    })
+    expect(checked.json.ok).toBe(false)
+    expect(JSON.stringify(checked.json.problems)).toContain('ghost')
+  })
+
+  test('an agent can ask how long the video is without rendering it', async () => {
+    const { call } = await boot()
+    const { json: created } = await call('create_project', { name: 'Length' })
+    const timed = await call('resolve_timeline', { slug: created.slug })
+    expect(timed.json.total).toBeGreaterThan(0)
+    expect(timed.json.scenes[0]).toMatchObject({ start: expect.any(Number), voiced: false })
+    // The numbers that decide a surprising length come back with it.
+    expect(timed.json).toHaveProperty('pauseSeconds')
   })
 
   test('every tool describes its arguments', async () => {
