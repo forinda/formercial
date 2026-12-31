@@ -8,6 +8,7 @@ import {
   shapesOf,
   sizeProblem,
   textProblem,
+  tooManyPaths,
   tooMuch,
   type LogoSpec,
 } from './logo'
@@ -70,6 +71,33 @@ describe('what a logo may cost', () => {
     const loop = `<svg xmlns="http://www.w3.org/2000/svg"><g id="a"><use href="#a"/></g></svg>`
     expect(sizeProblem(loop)).toMatch(/<use>/)
     expect(() => buildLogo(loop, spec(), material())).toThrow(/Unlink Clone/)
+  })
+
+  test('and is found however it is spelled, because the document is asked', () => {
+    // A text search would miss the namespaced spelling and would fire on the
+    // word in a comment; the loader reads the tree, so the check reads it too.
+    const namespaced = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg">
+      <s:use href="#a"/></svg>`
+    expect(sizeProblem(namespaced)).toMatch(/<use>/)
+    const innocent = `<svg xmlns="http://www.w3.org/2000/svg"><!-- no <use here --><path d="M0 0 H1 V1 Z" fill="#000"/></svg>`
+    expect(sizeProblem(innocent)).toBeUndefined()
+  })
+
+  test('declared entities are refused: a few lines of them expand into gigabytes', () => {
+    const bomb = `<!DOCTYPE svg [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;">]>
+      <svg xmlns="http://www.w3.org/2000/svg"><path d="&b;" fill="#000"/></svg>`
+    expect(sizeProblem(bomb)).toMatch(/DOCTYPE or entity/)
+  })
+
+  test('a file that is not SVG at all is named as that, not left to the loader', () => {
+    expect(sizeProblem('<svg><path')).toMatch(/not valid SVG/)
+  })
+
+  test('too many paths are refused before a single shape is made from them', () => {
+    // After createShapes is too late: that call is where the work starts.
+    const many = `<svg xmlns="http://www.w3.org/2000/svg">${'<path d="M0 0 H1 V1 Z" fill="#000"/>'.repeat(LIMITS.shapes + 1)}</svg>`
+    expect(tooManyPaths(new SVGLoader().parse(many))).toMatch(/separate paths/)
+    expect(tooManyPaths(new SVGLoader().parse(TWO_SHAPES))).toBeUndefined()
   })
 
   test('too many shapes, or too much detail in them, is named rather than drawn', () => {

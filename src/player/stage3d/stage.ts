@@ -26,6 +26,7 @@ import {
   stageProblems,
   type ActorState,
   type Stage3d,
+  type StageState,
   cameraOf,
 } from './timeline'
 
@@ -817,10 +818,18 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
 
   return (seconds: number) => {
     const state = stageAt(b, seconds)
-    // The same state object for every overlay that asks for this moment: an
-    // overlay samples other times around it, and re-deriving the one it is
-    // already being drawn for would be work for nothing.
-    const sample = (t: number) => (t === seconds ? state : stageAt(b, t))
+    // One answer per moment asked for, shared by every overlay in this frame
+    // and thrown away with it: a trail and the arrow on the same actor ask for
+    // many of the same times, and a stage is not cheap to work out. Held for
+    // the frame only, so nothing carries from one to the next.
+    const seen = new Map<number, StageState>([[seconds, state]])
+    const sample = (t: number) => {
+      const had = seen.get(t)
+      if (had) return had
+      const made = stageAt(b, t)
+      seen.set(t, made)
+      return made
+    }
     for (const { actor, root, update, mixer, tick, watch } of built) {
       const s = state.actors.get(actor.id)!
       root.position.set(...s.position)

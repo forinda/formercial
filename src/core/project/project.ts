@@ -1278,6 +1278,16 @@ const ThemeSchema = z.object({
 // project, so the total has a budget. Real scenes come nowhere near it.
 const STAGE3D_BUDGET = 5_000_000
 export const LATHE_MAX_SAMPLES = 512
+/**
+ * What a logo file may contain, and what each point of it costs.
+ *
+ * Enforced where the file is read, in the player's logo builder, and charged
+ * here at the worst case those limits allow — the two have to agree, or the
+ * budget is a number that stops nothing. A point becomes a vertex on the front
+ * face, one on the back, and the wall and bevel rings between them.
+ */
+export const LOGO_LIMITS = { bytes: 2_000_000, shapes: 400, points: 20_000 } as const
+const VERTICES_PER_POINT = 10
 /** Textures and canvases cost memory too, so they count as this many vertices. */
 const LABEL_COST = 20_000
 const STAGE_COST = 50_000
@@ -1291,13 +1301,16 @@ function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
   if (a.kind === 'flow') return a.path.length * (a.pipe ? 2_400 : 1_200)
   // Nodes are spheres and edges are tubes, and the layout runs once over both.
   if (a.kind === 'graph') return a.nodes.length * 900 + a.edges.length * 1_400
-  // An extrusion is as heavy as the artwork is detailed, and the file is only
-  // read when the scene is built; count it as a model-sized thing.
-  if (a.kind === 'logo') return 20_000
-  // An overlay is small, but a trail samples the whole stage once per point of
-  // it, every frame, so its points are what it costs.
+  // The file is only read when the scene is built, so the charge has to be the
+  // worst case the reader will accept: LOGO_LIMITS.points, each of which
+  // becomes a point on the front face, one on the back, and the walls and
+  // bevel rings between them.
+  if (a.kind === 'logo') return LOGO_LIMITS.points * VERTICES_PER_POINT
   if (a.kind === 'vector') return 400
-  if (a.kind === 'trail') return a.points * 120
+  // A trail's cost is not its own vertices, which are nothing: it is that
+  // every point of it reads the whole stage again, every frame. Charged
+  // steeply for that reason — a handful of long trails is a slideshow.
+  if (a.kind === 'trail') return a.points * 2_000
   if (a.kind === 'person') return 10_000
   if (a.kind === 'building') return 5_000 + (a.label ? LABEL_COST : 0)
   if (a.kind === 'car') return 5_000
