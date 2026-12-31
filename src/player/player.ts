@@ -6,6 +6,7 @@ import { fontFaceCss } from '@/core/assets/fonts'
 import { FORMATS, type Format, type Project, type Scene } from '@/core/project/project'
 import type { Timeline, TimelineScene } from '@/core/project/timeline'
 import { type BlockCtx, type BlockDef, blockCss, blockDef, exit, reveal } from './blocks'
+import { withContinuedCameras } from './stage3d/timeline'
 import { compileDraw } from './custom'
 import { asBlockDef, projectPlugins } from './project-plugins'
 import { esc } from './highlight'
@@ -70,6 +71,10 @@ export function createPlayer(
    */
   opts: { captions?: boolean; trusted?: boolean; fileUrl?: (path: string) => string } = {},
 ): Player {
+  // Once, before anything is built: a camera asking to continue becomes the
+  // pose the previous 3D scene ended on, so nothing downstream has to know the
+  // word or look at another scene to draw this one.
+  project = withContinuedCameras(project)
   const [width, height] = FORMATS[format]
   const { colors, fonts } = project.theme
   const box = boxColors(colors.bg, colors.fg)

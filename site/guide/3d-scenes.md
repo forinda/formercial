@@ -29,6 +29,10 @@ Everything happens on the timeline, and each entry says when, to what, and what 
 
 The scene lasts until its last entry ends, or longer if its voice line is longer. To hold a pose or a dance, give the camera or an actor an entry that ends later.
 
+## Carrying on from the last scene
+
+Write `"camera": "continue"` and the scene starts with the camera exactly where the previous 3D scene left it — the same position, target, size, lens and view. With `"transition": "cut"` that reads as one continuous move across the cut, instead of two poses copied by hand that drift a hundredth apart and jump.
+
 ## Actors
 
 | Kind | What it is | Its own fields |

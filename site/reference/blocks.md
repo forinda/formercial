@@ -285,7 +285,7 @@ A 3D scene as data: actors, a timeline, a camera and a world. It fills the whole
 |---|---|---|---|
 | `actors` | array | required | What's in the scene, each with a `kind` and an `id` |
 | `timeline` | array | `[]` | What happens: `at`, `actor`, then `move`, `clip`, `open` and so on |
-| `camera` | object | isometric | `view`, `position`, `target`, `size`, `fov`, `tallZoom` |
+| `camera` | object or `"continue"` | isometric | `view`, `position`, `target`, `size`, `fov`, `tallZoom`. `"continue"` starts where the previous 3D scene's camera ended, for a match cut. |
 | `world` | object | day | `light`, `background`, `gradient`, `floor`, `exposure`, `shadowReach` |
 | `at` | number | `0` | Seconds into the scene that it appears and its timeline starts |
 

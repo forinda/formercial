@@ -940,7 +940,7 @@ function BlockForm({
           />
           <JsonField
             id={`${id}-camera`}
-            label="Camera: view, position, target, size"
+            label='Camera: view, position, target, size — or "continue" to start where the last 3D scene ended'
             value={block.camera}
             schema={Stage3dCameraSchema}
             onChange={(camera) => set({ camera })}
