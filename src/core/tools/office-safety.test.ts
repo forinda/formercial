@@ -176,17 +176,24 @@ describe.runIf(hasSoffice)('LibreOffice on untrusted documents', () => {
 
   test('the safe profile asks for what it claims to', async () => {
     // The profile is written per job and never read back, so nothing else here
-    // would notice a key being dropped or renamed.
-    for (const want of [
-      'BlockUntrustedRefererLinks',
-      'DisableActiveContent',
-      'DisableMacrosExecution',
-      'MacroSecurityLevel',
-    ]) {
-      expect(SAFE_PROFILE).toContain(want)
+    // would notice a key being dropped, renamed or turned off. Path, name and
+    // value together: asserting the names alone accepted
+    // `DisableMacrosExecution` set to false, which review caught.
+    const entries: [path: string, name: string, value: string][] = [
+      ['/org.openoffice.Office.Common/Security/Scripting', 'BlockUntrustedRefererLinks', 'true'],
+      ['/org.openoffice.Office.Common/Security/Scripting', 'DisableActiveContent', 'true'],
+      ['/org.openoffice.Office.Common/Security/Scripting', 'DisableMacrosExecution', 'true'],
+      ['/org.openoffice.Office.Common/Security/Scripting', 'MacroSecurityLevel', '3'],
+      ['/org.openoffice.Office.Writer/Content/Update', 'Link', '0'],
+      ['/org.openoffice.Office.Calc/Content/Update', 'Link', '1'],
+      ['/org.openoffice.Office.Calc/Formula/Load', 'ODFRecalcMode', '0'],
+      ['/org.openoffice.Office.Calc/Formula/Load', 'OOXMLRecalcMode', '0'],
+    ]
+    for (const [path, name, value] of entries) {
+      expect(SAFE_PROFILE).toContain(
+        `<item oor:path="${path}"><prop oor:name="${name}" oor:op="fuse"><value>${value}</value></prop></item>`,
+      )
     }
-    expect(SAFE_PROFILE).toContain('/org.openoffice.Office.Writer/Content/Update')
-    expect(SAFE_PROFILE).toContain('/org.openoffice.Office.Calc/Content/Update')
   })
 
   test('the safe profile alone keeps it in', async () => {

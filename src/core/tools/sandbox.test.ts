@@ -1,9 +1,10 @@
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { canSandbox, sandboxArgs } from '@/core/tools/sandbox'
 
@@ -46,19 +47,26 @@ describe.runIf(hasBwrap)('the sandbox itself', () => {
   })
   afterAll(() => new Promise((r) => server.close(r)))
 
-  /** Run a program under the real sandbox arguments; returns stdout or the failure. */
-  const inside = (cmd: string, args: string[]) => {
+  /**
+   * Run a program under the real sandbox arguments; its stdout, or the failure.
+   *
+   * Asynchronous on purpose. `execFileSync` blocks this process's event loop, so
+   * the server above could never answer while a child ran: curl would hit its own
+   * timeout whatever the sandbox allowed, and the network test below would pass
+   * for free. Caught in review of #189 — and the teeth check that was supposed to
+   * catch it failed on vitest's own test timeout instead, which looked like the
+   * assertion working.
+   */
+  const inside = async (cmd: string, args: string[]) => {
     try {
-      return {
-        ok: true,
-        out: execFileSync('bwrap', [...sandboxArgs(job), cmd, ...args], {
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-          timeout: 30_000,
-        }),
-      }
+      const { stdout } = await promisify(execFile)('bwrap', [...sandboxArgs(job), cmd, ...args], {
+        encoding: 'utf8',
+        timeout: 30_000,
+      })
+      return { ok: true, out: stdout }
     } catch (err) {
-      return { ok: false, out: String((err as { stderr?: string }).stderr ?? err) }
+      const e = err as { stdout?: string; stderr?: string }
+      return { ok: false, out: `${e.stdout ?? ''}${e.stderr ?? ''}` || String(err) }
     }
   }
 
@@ -68,23 +76,23 @@ describe.runIf(hasBwrap)('the sandbox itself', () => {
     expect(hits).toBe(before + 1)
   })
 
-  test('a file outside the job folder cannot be read', () => {
-    const r = inside('/bin/cat', [outside])
+  test('a file outside the job folder cannot be read', async () => {
+    const r = await inside('/bin/cat', [outside])
     expect(r.ok).toBe(false)
     expect(r.out).not.toContain('OUTSIDESECRET')
-  })
+  }, 60_000)
 
-  test('the network cannot be reached', () => {
+  test('the network cannot be reached', async () => {
     const before = hits
-    const r = inside('/usr/bin/curl', ['-s', '-m', '5', url])
+    const r = await inside('/usr/bin/curl', ['-s', '-m', '5', url])
     expect(r.ok).toBe(false)
     expect(r.out).not.toContain('reached')
     expect(hits).toBe(before)
-  })
+  }, 60_000)
 
-  test('the job folder is readable and writable', () => {
-    const r = inside('/bin/sh', ['-c', 'echo ok > w.txt && cat w.txt'])
+  test('the job folder is readable and writable', async () => {
+    const r = await inside('/bin/sh', ['-c', 'echo ok > w.txt && cat w.txt'])
     expect(r.ok).toBe(true)
     expect(r.out.trim()).toBe('ok')
-  })
+  }, 60_000)
 })
