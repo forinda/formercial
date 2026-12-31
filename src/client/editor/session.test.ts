@@ -176,3 +176,42 @@ describe('catching up after a refused trust request', () => {
     expect(s.state.project.name).toBe('Mine')
   })
 })
+
+describe('what the editor dares draw before a save comes back', () => {
+  const withPlugin = (name: string) => ({
+    ...starterProject(name),
+    plugins: [{ use: 'myorg/g', api: 1, script: 'export function mount(){ return () => {} }' }],
+  })
+
+  test('the first plugin is untrusted the moment it is set, not once the save lands', async () => {
+    // A project with no code counts as trusted, because there is nothing to run.
+    // If that survived into the project's first plugin, the preview would compile
+    // and run it in the seconds before the server said otherwise.
+    const { fetch } = server()
+    const s = session(fetch)
+    expect(s.state.trusted).toBe(true)
+
+    s.set(withPlugin('Mine'))
+    expect(s.state.trusted, 'synchronously, before any request').toBe(false)
+  })
+
+  test('an ordinary edit leaves trust alone', async () => {
+    const { fetch } = server()
+    const s = session(fetch)
+    s.set({ ...s.state.project, name: 'Renamed' })
+    expect(s.state.trusted).toBe(true)
+  })
+
+  test('editing a project that already carries code does not withdraw its trust', async () => {
+    // Only going from no code to code is the gate; a trusted project stays
+    // trusted while its own code is edited here.
+    const { fetch } = server()
+    const s = new ProjectSession(
+      'demo',
+      { project: withPlugin('Local'), version: 'v1', clips: {}, trusted: true },
+      fetch,
+    )
+    s.set(withPlugin('Local renamed'))
+    expect(s.state.trusted).toBe(true)
+  })
+})

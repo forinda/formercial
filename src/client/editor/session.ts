@@ -1,6 +1,6 @@
 // The editor's copy of a project: saves on a short pause, notices when the
 // file changed on disk, and never silently overwrites someone else's edit.
-import type { Project } from '@/core/project/project'
+import { carriesCode, type Project } from '@/core/project/project'
 import type { Clip } from '@/core/project/timeline'
 
 export type Status = 'saved' | 'saving' | 'conflict' | 'error'
@@ -45,7 +45,16 @@ export class ProjectSession {
 
   set(project: Project) {
     this.dirty = true
-    this.update({ project, status: this.state.status === 'conflict' ? 'conflict' : 'saving' })
+    // A project with no code counts as trusted, because there is nothing to run.
+    // The server will not carry that onto the project's first custom scene or
+    // plugin — and neither does this, or the preview would compile and run it in
+    // the seconds before a save says otherwise.
+    const gainedCode = !carriesCode(this.state.project) && carriesCode(project)
+    this.update({
+      project,
+      ...(gainedCode ? { trusted: false } : {}),
+      status: this.state.status === 'conflict' ? 'conflict' : 'saving',
+    })
     if (this.state.status === 'conflict') return
     clearTimeout(this.timer)
     this.timer = setTimeout(() => void this.save(), SAVE_AFTER)

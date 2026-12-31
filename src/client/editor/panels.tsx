@@ -274,9 +274,10 @@ export function ThemePanel({
           app can reach.
         </p>
         <p className="text-muted-foreground text-xs">
-          Saving here never makes a plugin run: it keeps the trust the project already has, and the
-          first plugin you add has to be trusted once before it draws. Read anything you paste from
-          elsewhere before you trust it.
+          The first plugin in a project has to be trusted once before it draws. After that, saving
+          keeps that trust &mdash; so in a project you have already trusted, a plugin you paste here
+          runs as soon as it saves, without asking again. Read anything from elsewhere before you
+          paste it.
         </p>
         <PluginsField project={project} onChange={onChange} />
       </Group>

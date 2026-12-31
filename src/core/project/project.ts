@@ -384,6 +384,18 @@ const Stage3dActionSchema = z.strictObject({
 // Limits, so a project from someone else can't hang the browser that opens it.
 export const Stage3dActorsSchema = z.array(ActorSchema).max(500)
 
+/**
+ * Whether a project carries code of its own: a custom scene, or a plugin.
+ *
+ * The trust gate turns on this question, and both sides need the same answer —
+ * the hash in trust.ts for the decision, and the editor for what it dares draw
+ * before a save has been round-tripped. It lives here because it must stay free
+ * of node:crypto and anything else the browser has no use for.
+ */
+export function carriesCode(project: { scenes: { kind: string }[]; plugins?: unknown[] }): boolean {
+  return project.scenes.some((s) => s.kind === 'custom') || (project.plugins?.length ?? 0) > 0
+}
+
 /** What a plugin block hands its plugin. The plugin checks its own. */
 export const PluginPropsSchema = z.record(z.string(), z.unknown())
 
