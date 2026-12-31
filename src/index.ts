@@ -11,6 +11,7 @@ import { McpAdapter } from '@forinda/kickjs-mcp'
 import express from 'express'
 import { FormercialSettings } from './core/settings'
 import { LOCAL_HOST, localOnly } from './middleware/local-only'
+import { projectPageCsp } from './middleware/project-page-csp'
 import { withDomainErrors } from './modules/projects/http/domain-errors'
 import { modules } from './modules'
 import { storageAdapter } from './adapters/storage'
@@ -26,6 +27,8 @@ export const app = await bootstrap({
   middlewares: [
     // No accounts: answer only this machine (see the middleware).
     localOnly(),
+    // The pages that run a project's own code say what that code may reach.
+    projectPageCsp(),
     requestId(),
     // Express needs a body parser; Fastify and h3 parse bodies natively.
     express.json(),

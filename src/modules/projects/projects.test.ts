@@ -368,6 +368,31 @@ describe('projects api', () => {
     })
   })
 
+  test('serves an icon preview from this app, not from Iconify', async () => {
+    // The editor shows these beside search results. They have to come from
+    // here: the app's policy refuses an image from another origin, and an
+    // allowance for one would be somewhere a project's own code could send
+    // data. Returning the Response instead of passing it to sendResponse
+    // serialises it to "{}" with the SVG, its type and its policy all lost,
+    // which is what this asserts against.
+    const http = await boot()
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+    vi.stubGlobal('fetch', async () => new Response(svg))
+    try {
+      const res = await http
+        .get('/api/v1/projects/demo/icons/preview?name=logos:typescript-icon')
+        .expect(200)
+      expect(res.headers['content-type']).toContain('image/svg+xml')
+      expect(res.headers['content-security-policy']).toContain('sandbox')
+      // supertest hands back a Buffer for a type it does not parse.
+      expect((Buffer.isBuffer(res.body) ? res.body.toString() : res.text) as string).toBe(svg)
+
+      await http.get('/api/v1/projects/demo/icons/preview?name=../../etc/passwd').expect(502)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   test('downloads a Google font into the project', async () => {
     const http = await boot()
     vi.stubGlobal('fetch', async (url: string) =>

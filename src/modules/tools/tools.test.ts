@@ -16,6 +16,7 @@ import { pdfCompress, pdfMerge, pdfSplit, pdfToImages, pdfToText } from '@/core/
 import { sniff } from '@/core/tools/sniff'
 import { defineTool, type AnyTool } from '@/core/tools/tool'
 import { localOnly } from '@/middleware/local-only'
+import { projectPageCsp } from '@/middleware/project-page-csp'
 import { ToolJobs } from './tool-jobs.service'
 import { ToolsModule } from './tools.module'
 
@@ -45,7 +46,10 @@ async function boot(tools: AnyTool[] = [shout]) {
   const { app, container } = await createTestApp({
     runtime: expressRuntime(),
     modules: [ToolsModule()],
-    middlewares: [localOnly(), express.json()],
+    // The app's policy middleware is in here on purpose: the assertion below
+    // that a served file still answers with "sandbox" is what proves a
+    // handler's own, stricter policy replaces the app-wide one.
+    middlewares: [localOnly(), projectPageCsp(), express.json()],
     onError: errorHandler(),
   })
   const jobs = container.resolve(ToolJobs)
@@ -97,6 +101,12 @@ describe('tool jobs over HTTP', () => {
     expect(viewed.headers['content-type']).toBe('application/octet-stream')
     expect(String(viewed.headers['content-disposition'])).toMatch(/^attachment/)
     expect(viewed.headers['content-security-policy']).toBe('sandbox')
+
+    // That assertion only means something if the app-wide policy is actually
+    // in this stack: otherwise "sandbox" would be the only one set and the
+    // line above would pass without proving precedence at all.
+    const page = await http.get('/api/v1/tools').expect(200)
+    expect(page.headers['content-security-policy']).toContain("frame-ancestors 'none'")
   })
 
   test('a PDF it made can be viewed in place', async () => {

@@ -487,7 +487,7 @@ function IconPicker(props: {
               }
             >
               <img
-                src={`https://api.iconify.design/${name.replace(':', '/')}.svg`}
+                src={`/api/v1/projects/${slug}/icons/preview?name=${encodeURIComponent(name)}`}
                 alt=""
                 loading="lazy"
                 className="size-7"

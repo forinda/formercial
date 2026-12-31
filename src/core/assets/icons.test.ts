@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { diskStorage } from '@forinda/kickjs-storage/disk'
 import { expect, test } from 'vitest'
-import { searchIcons, storeIcon } from './icons'
+import { iconSvg, searchIcons, storeIcon } from './icons'
 import { parseProject, starterProject } from '@/core/project/project'
 import { createWorkspace } from '@/core/storage/workspace'
 
@@ -67,4 +67,24 @@ test('an icon block only takes images under media/', () => {
   expect(withItem('media/../project.json')).toThrow()
   expect(withItem('media/../a.svg')).toThrow()
   expect(withItem('https://x.test/a.svg')).toThrow()
+})
+
+test('a preview fetches the same icon, and keeps the same checks', async () => {
+  const seen: string[] = []
+  expect(await iconSvg('logos:typescript-icon', answering(SVG, seen))).toBe(SVG)
+  expect(seen).toEqual(['https://api.iconify.design/logos/typescript-icon.svg'])
+})
+
+test.each(['../etc', 'logos:../x', 'logos', 'logos:a/b', 'Logos:x'])(
+  'a preview refuses the name %s too',
+  async (name) => {
+    // The editor passes this straight from a search result, and the server
+    // goes out to fetch it, so the name is checked here as well as in store.
+    await expect(iconSvg(name, answering(SVG))).rejects.toThrow()
+  },
+)
+
+test('a preview refuses an SVG carrying script', async () => {
+  const nasty = '<svg xmlns="http://www.w3.org/2000/svg"><script>fetch("//x")</script></svg>'
+  await expect(iconSvg('logos:typescript-icon', answering(nasty))).rejects.toThrow('plain SVG')
 })
