@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeAll, describe, expect, test } from 'vitest'
@@ -20,10 +20,42 @@ const timeline = (...scenes: { start: number; length: number; clip?: string }[])
 const VOICED = timeline({ start: 0, length: 1, clip: 'voice/a.mp3' }, { start: 1, length: 2 })
 
 describe('audioGraph', () => {
-  test('a silent timeline needs no graph', () => {
+  test('a silent timeline still carries room tone, not an exactly silent track', () => {
+    // This is the worst case the tone exists for: nothing spoken and no bed used
+    // to mean a track of mathematically exact zero for the whole video.
     const { filter, inputs } = audioGraph(timeline({ start: 0, length: 2 }))
-    expect(filter).toBe('')
     expect(inputs).toEqual([])
+    expect(filter).toContain('anoisesrc=color=pink:amplitude=0.007:seed=1:duration=2')
+    expect(filter).toMatch(/alimiter=limit=0\.95:level=disabled\[aout\]$/)
+    // No normaliser on this path: loudnorm would take the tone for the programme
+    // and lift it to -14 LUFS.
+    expect(filter).not.toContain('loudnorm')
+  })
+
+  test('the room tone is seeded, so the same project gives the same file', () => {
+    // anoisesrc with the default seed of -1 gives different samples every run,
+    // measured. That would break the contract that a render is reproducible.
+    for (const filter of [
+      audioGraph(timeline({ start: 0, length: 2 })).filter,
+      audioGraph(VOICED).filter,
+      audioGraph(VOICED, { input: 2, volume: 0.3, duck: 0.35 }).filter,
+    ]) {
+      expect(filter).toContain('seed=1')
+    }
+  })
+
+  test('every soundtrack has the tone laid under it, unfaded, below the ceiling', () => {
+    for (const filter of [
+      audioGraph(VOICED).filter,
+      audioGraph(VOICED, { input: 2, volume: 0.3, duck: 0.35 }).filter,
+      audioGraph(timeline({ start: 0, length: 3 }), { input: 1, volume: 0.3, duck: 0.35 }).filter,
+    ]) {
+      expect(filter).toContain('[mixed][tone]amix=inputs=2:normalize=0:duration=longest,alimiter=')
+      // The tone is mixed in after the fade, so the held silence at each end
+      // keeps its floor instead of returning to exact zero.
+      const tone = filter.indexOf('[tone]')
+      expect(filter.lastIndexOf('afade')).toBeLessThan(tone === -1 ? Infinity : tone)
+    }
   })
 
   test('every clip is resampled and laid out in stereo before it is mixed', () => {
@@ -148,7 +180,7 @@ describe('audioGraph', () => {
       volume: 0.25,
       duck: 0.35,
     })
-    expect(filter).toMatch(/loudnorm=[^;]*,volume=0\.25,afade[^;]*,alimiter=/)
+    expect(filter).toMatch(/loudnorm=[^;]*,volume=0\.25,afade[^;]*\[mixed\]/)
   })
 
   test('with voice, the bed volume stays a balance and goes in before the mix', () => {
@@ -516,6 +548,142 @@ describe('audioGraph, run through ffmpeg', () => {
     const looped = biggestStep(pcmOf(['-v', 'error', '-stream_loop', '-1', '-i', bed, '-t', '10']))
     expect(looped).toBeGreaterThan(0.05)
     expect(biggestStep(mix)).toBeLessThan(looped / 4)
+  }, 120_000)
+
+  test('a project with nothing spoken still delivers a floor, not exact zero', (ctx) => {
+    if (!ready) return ctx.skip()
+    const dir = mkdtempSync(join(tmpdir(), 'formercial-audio-'))
+    const out = join(dir, 'out.wav')
+    // No audio input at all: the graph is a source filter on its own, which has
+    // to work beside the picture input.
+    const { filter, inputs } = audioGraph(timeline({ start: 0, length: 3 }))
+    expect(inputs).toEqual([])
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=black:s=64x64:d=3',
+      '-filter_complex',
+      filter,
+      '-map',
+      '[aout]',
+      '-t',
+      '3',
+      out,
+    ])
+
+    const stats = spawnSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-nostats',
+        '-i',
+        out,
+        '-af',
+        'astats=measure_perchannel=none',
+        '-f',
+        'null',
+        '-',
+      ],
+      { encoding: 'utf8' },
+    ).stderr
+    const rms = Number(/RMS level dB:\s*(-?[\d.]+|-inf)/.exec(stats)?.[1])
+    // Was -inf: a track of mathematically exact zero.
+    expect(Number.isFinite(rms)).toBe(true)
+    expect(rms).toBeGreaterThan(-75)
+    expect(rms).toBeLessThan(-45)
+  }, 120_000)
+
+  test('the gap after the voice has a floor under it', (ctx) => {
+    if (!ready) return ctx.skip()
+    const dir = mkdtempSync(join(tmpdir(), 'formercial-audio-'))
+    const clip = join(dir, 'a.mp3')
+    const out = join(dir, 'out.wav')
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=220:duration=1:sample_rate=24000',
+      '-ac',
+      '1',
+      clip,
+    ])
+    const { filter } = audioGraph(
+      timeline({ start: 0, length: 1, clip: 'a.mp3' }, { start: 1, length: 3 }),
+    )
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=black:s=64x64:d=4',
+      '-i',
+      clip,
+      '-filter_complex',
+      filter,
+      '-map',
+      '[aout]',
+      '-t',
+      '4',
+      out,
+    ])
+
+    // A window well inside the held silence after the last word.
+    const stats = spawnSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-nostats',
+        '-i',
+        out,
+        '-af',
+        'atrim=2:3.5,astats=measure_perchannel=none',
+        '-f',
+        'null',
+        '-',
+      ],
+      { encoding: 'utf8' },
+    ).stderr
+    const rms = Number(/RMS level dB:\s*(-?[\d.]+|-inf)/.exec(stats)?.[1])
+    expect(Number.isFinite(rms)).toBe(true)
+    expect(rms).toBeGreaterThan(-75)
+  }, 120_000)
+
+  test('the same project gives the same bytes twice', (ctx) => {
+    if (!ready) return ctx.skip()
+    const dir = mkdtempSync(join(tmpdir(), 'formercial-audio-'))
+    const { filter } = audioGraph(timeline({ start: 0, length: 3 }))
+    const render = (name: string) => {
+      const out = join(dir, name)
+      execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=black:s=64x64:d=3',
+        '-filter_complex',
+        filter,
+        '-map',
+        '[aout]',
+        '-t',
+        '3',
+        out,
+      ])
+      return readFileSync(out)
+    }
+    // anoisesrc without a seed differs run to run, which would make a re-render
+    // of an unchanged project a different file.
+    expect(render('one.wav').equals(render('two.wav'))).toBe(true)
   }, 120_000)
 
   test('the soundtrack runs the full length of the picture, without music', (ctx) => {

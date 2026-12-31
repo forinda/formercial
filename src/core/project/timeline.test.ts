@@ -97,10 +97,10 @@ describe('audioGraph', () => {
     expect(g.filter).toMatch(/\[aout\]$/)
   })
 
-  test('no clips and no music gives no graph', () => {
-    expect(audioGraph(resolveTimeline(proj([{ id: 'a', minSeconds: 1 }]), {}, () => 0))).toEqual({
-      filter: '',
-      inputs: [],
-    })
+  test('no clips and no music still gives a graph: the room tone', () => {
+    // It used to give none, and the picture carried an exactly silent track.
+    const g = audioGraph(resolveTimeline(proj([{ id: 'a', minSeconds: 1 }]), {}, () => 0))
+    expect(g.inputs).toEqual([])
+    expect(g.filter).toContain('anoisesrc=color=pink')
   })
 })

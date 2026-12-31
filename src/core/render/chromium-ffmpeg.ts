@@ -146,18 +146,9 @@ export const chromiumDriver = ({
       else if (bed!.loop) args.push('-stream_loop', '-1', '-i', file)
       else args.push('-i', file)
     }
-    if (graph.filter) args.push('-filter_complex', graph.filter, '-map', '0:v', '-map', '[aout]')
-    else
-      args.push(
-        '-f',
-        'lavfi',
-        '-i',
-        'anullsrc=r=48000:cl=stereo',
-        '-map',
-        '0:v',
-        '-map',
-        `${clips.length + 1}:a`,
-      )
+    // Always a graph now: a project with no voice and no bed still carries room
+    // tone, so there is no silent-track path left to fall back to.
+    args.push('-filter_complex', graph.filter, '-map', '0:v', '-map', '[aout]')
     args.push(
       '-c:v',
       'copy',
