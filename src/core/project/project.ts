@@ -25,6 +25,13 @@ const format = z.enum(['16:9', '9:16', '1:1'])
 const codeLang = z.enum(['ts', 'js', 'py', 'c', 'java', 'sql', 'json', 'plain'])
 // Seconds into the scene when a block appears.
 const at = z.number().min(0).optional()
+// Seconds into the scene when a block leaves, fading and dropping away.
+//
+// It never lengthens the scene: sceneNeeds covers what a block needs in order
+// to arrive, and an exit is the author saying something should be gone by then,
+// not that the scene owes it more time. An `out` past the end of the scene
+// simply never happens.
+const out = z.number().min(0).optional()
 
 const tone = z.enum(['fg', 'muted', 'accent', 'good', 'bad'])
 // One thing a doodle draws: a line along an SVG path, or a handwritten label.
@@ -35,6 +42,7 @@ const DoodleItemSchema = z.union([
     tone: tone.default('fg'),
     width: z.number().min(0).default(6),
     at,
+    out,
     seconds: z.number().min(0).default(0.8),
     /** A color that fades in inside the shape while it's drawn. */
     fill: tone.optional(),
@@ -59,6 +67,7 @@ const DoodleItemSchema = z.union([
     size: z.number().positive().default(56),
     tone: tone.default('fg'),
     at,
+    out,
     seconds: z.number().min(0).default(0.8),
     /** Draw in the theme's mono font, for code and commands learners must read exactly. */
     mono: z.boolean().optional(),
@@ -448,12 +457,19 @@ export const Stage3dWorldSchema = z.strictObject({
  * same reason: nothing here should have to enumerate them.
  */
 const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('eyebrow'), at, text: z.string() }),
-  z.object({ type: z.literal('headline'), at, text: z.string(), accent: z.string().optional() }),
-  z.object({ type: z.literal('text'), at, text: z.string() }),
+  z.object({ type: z.literal('eyebrow'), at, out, text: z.string() }),
+  z.object({
+    type: z.literal('headline'),
+    at,
+    out,
+    text: z.string(),
+    accent: z.string().optional(),
+  }),
+  z.object({ type: z.literal('text'), at, out, text: z.string() }),
   z.object({
     type: z.literal('code'),
     at,
+    out,
     label: z.string().optional(),
     lang: codeLang.default('ts'),
     source: z.string(),
@@ -462,6 +478,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('editor'),
     at,
+    out,
     /** The name on the tab. */
     file: z.string().default('untitled'),
     lang: codeLang.default('py'),
@@ -473,11 +490,13 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('array'),
     at,
+    out,
     ...arrayFields,
   }),
   z.object({
     type: z.literal('stack'),
     at,
+    out,
     /** What happens, in order. */
     steps: StackStepsSchema,
   }),
@@ -485,6 +504,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     .object({
       type: z.literal('run'),
       at,
+      out,
       /** The name on the tab. */
       file: z.string().default('untitled'),
       lang: codeLang.default('c'),
@@ -602,6 +622,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     .object({
       type: z.literal('revise'),
       at,
+      out,
       /** The name on the tab. */
       file: z.string().default('untitled'),
       lang: codeLang.default('ts'),
@@ -633,14 +654,16 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('terminal'),
     at,
+    out,
     label: z.string().optional(),
     source: z.string(),
     cps: z.number().positive().optional(),
   }),
-  z.object({ type: z.literal('tree'), at, lines: z.array(z.string()) }),
+  z.object({ type: z.literal('tree'), at, out, lines: z.array(z.string()) }),
   z.object({
     type: z.literal('stamp'),
     at,
+    out,
     text: z.string(),
     tone: z.enum(['good', 'bad']),
     until: z.number().min(0).optional(),
@@ -648,17 +671,20 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('cards'),
     at,
+    out,
     items: z.array(z.object({ title: z.string(), sub: z.string().optional() })),
   }),
   z.object({
     type: z.literal('chips'),
     at,
+    out,
     label: z.string().optional(),
     items: z.array(z.string()),
   }),
   z.object({
     type: z.literal('end'),
     at,
+    out,
     wordmark: z.string(),
     tagline: z.string().optional(),
     command: z.string().optional(),
@@ -667,6 +693,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('icon'),
     at,
+    out,
     /** Height of each icon, in the same units as the scene's text. */
     size: z.number().positive().max(40).default(8),
     items: z.array(
@@ -684,6 +711,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('gif'),
     at,
+    out,
     path: z
       .string()
       .regex(/^media\/[\w./-]+\.gif$/, { error: 'a .gif under media/' })
@@ -699,6 +727,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('doodle'),
     at,
+    out,
     /** The drawing's own coordinates. Paths and labels are placed in them. */
     viewBox: viewBox.default('0 0 1600 720'),
     /** Show a pen drawing each line. */
@@ -714,6 +743,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('plugin'),
     at,
+    out,
     /** Which of the project's own plugins draws this, by its namespaced id. */
     use: z.string(),
     /** Whatever that plugin reads; it is the plugin's job to check its own. */
@@ -722,6 +752,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('stage3d'),
     at,
+    out,
     camera: Stage3dCameraSchema.prefault({}),
     world: Stage3dWorldSchema.prefault({}),
     actors: Stage3dActorsSchema,

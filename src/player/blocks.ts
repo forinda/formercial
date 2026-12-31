@@ -93,6 +93,24 @@ export function reveal(el: HTMLElement, since: number, curve: Ease = 'out') {
 }
 
 /**
+ * Fade and drop away over REVEAL seconds from `out`, mirroring `reveal`.
+ *
+ * `stamp.until` was the only exit on the whole schema, and it was a one-frame
+ * `visibility: hidden` pop: content arrived gracefully and then vanished.
+ *
+ * Before `out` this does nothing, so whatever drew the block last stands. It
+ * writes the wrapper, which `reveal` also writes, and wins because it runs
+ * after it — by the time anything is leaving, the reveal is long since at rest
+ * and clearing the transform anyway.
+ */
+export function exit(el: HTMLElement, since: number) {
+  if (since <= 0) return
+  const gone = EASES.in(clamp(since / REVEAL))
+  el.style.opacity = String(dp(1 - gone))
+  el.style.transform = `translateY(calc(${dp(gone)} * 1.2 * var(--u)))`
+}
+
+/**
  * A slow, endless sway, so a block that has finished arriving is still alive.
  *
  * Eight block types had no motion at all past their entry fade, which in a

@@ -5,7 +5,7 @@ import { TWO_TALL_LINES, captionChunks } from '@/core/media/caption-chunks'
 import { fontFaceCss } from '@/core/assets/fonts'
 import { FORMATS, type Format, type Project, type Scene } from '@/core/project/project'
 import type { Timeline, TimelineScene } from '@/core/project/timeline'
-import { type BlockCtx, type BlockDef, blockCss, blockDef, reveal } from './blocks'
+import { type BlockCtx, type BlockDef, blockCss, blockDef, exit, reveal } from './blocks'
 import { compileDraw } from './custom'
 import { asBlockDef, projectPlugins } from './project-plugins'
 import { esc } from './highlight'
@@ -186,6 +186,9 @@ export function createPlayer(
           return (local: number) => {
             if (!still) reveal(wrap, local - (block.at ?? 0))
             paint(local)
+            // Last, so it has the final say on the wrapper: a block that is
+            // leaving is leaving, whatever its own draw just asked for.
+            if (block.out != null) exit(wrap, local - block.out)
           }
         } catch (err) {
           fail(err)
