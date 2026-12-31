@@ -17,6 +17,7 @@ import { AddIconUseCase } from '../use-cases/add-icon.use-case'
 import { ProjectThumbnailUseCase } from '../use-cases/project-thumbnail.use-case'
 import { ReadProjectFileUseCase } from '../use-cases/read-project-file.use-case'
 import { SearchIconsUseCase } from '../use-cases/search-icons.use-case'
+import { PreviewIconUseCase } from '../use-cases/preview-icon.use-case'
 import { UploadProjectFileUseCase } from '../use-cases/upload-project-file.use-case'
 
 const MAX_UPLOAD = 50 * 1024 * 1024
@@ -31,6 +32,7 @@ function pathOf(ctx: RequestContext): string {
 export class AssetsController {
   constructor(
     private readonly searchIcons: SearchIconsUseCase,
+    private readonly previewIconUseCase: PreviewIconUseCase,
     private readonly addIconUseCase: AddIconUseCase,
     private readonly addFontUseCase: AddFontUseCase,
     private readonly readFile: ReadProjectFileUseCase,
@@ -48,6 +50,19 @@ export class AssetsController {
   @Get('/:slug/icons')
   findIcons(ctx: RequestContext) {
     return this.searchIcons.execute(String(ctx.query.query ?? ''))
+  }
+
+  /**
+   * The thumbnail the editor shows beside a search result. It exists so the
+   * page never loads an image from another origin: the app's policy refuses
+   * that, and an allowance for one would be somewhere a project's own code
+   * could send data, a pixel at a time.
+   */
+  @Get('/:slug/icons/preview')
+  async previewIcon(ctx: RequestContext) {
+    // sendResponse, not a returned value: a bare Response is serialised to
+    // JSON and the SVG, its type and its own policy are all lost.
+    return ctx.sendResponse(await this.previewIconUseCase.execute(String(ctx.query.name ?? '')))
   }
 
   @McpTool({
