@@ -666,13 +666,27 @@ export const TRANSITIONS = [
 ] as const
 export type Transition = (typeof TRANSITIONS)[number]
 
+/**
+ * Transitions a plugin has registered, beyond the eleven above. The schema checks
+ * a name against this at parse time, not when the schema is built, so a config
+ * loaded at boot is in place long before the first project is read — and a typo
+ * is still refused rather than quietly drawn as a cut.
+ */
+const registered = new Set<string>()
+export const registerTransitionName = (name: string) => registered.add(name)
+export const isTransitionName = (name: string) =>
+  (TRANSITIONS as readonly string[]).includes(name) || registered.has(name)
+
 const sceneBase = {
   // Used in file names (voice/<id>.tts.mp3), so no slashes or dots.
   id: z
     .string()
     .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/, { error: 'letters, digits, - and _ only' }),
   minSeconds: z.number().min(0).default(4),
-  transition: z.enum(TRANSITIONS).default('fade'),
+  transition: z
+    .string()
+    .refine(isTransitionName, { error: 'not a transition this build knows' })
+    .default('fade'),
   /** How long the transition takes. Default: a length that suits its kind. */
   transitionSeconds: z.number().positive().max(5).optional(),
   caption: z.string(),

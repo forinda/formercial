@@ -1,5 +1,7 @@
 // Render drivers and voice providers by name: the built-ins plus whatever
 // src/formercial.config.ts adds.
+import { registerTransitions } from '@/player/transitions'
+import transitions from '@/transitions.config'
 import { edgeTts } from '@/core/voice/edge-tts'
 import type { Check, VoiceProvider } from '@/core/voice/provider'
 import { chromiumFfmpeg, chromiumNvenc } from './chromium-ffmpeg'
@@ -20,6 +22,9 @@ function byName<T extends { name: string }>(kind: string, items: T[]): Map<strin
 }
 
 export function createRegistry(config: FormercialConfig): Registry {
+  // So the schema accepts their names on this side too; the browser registers the
+  // same list from src/client/main.tsx, where the effects are actually drawn.
+  registerTransitions(transitions)
   return {
     drivers: byName('render drivers', [chromiumFfmpeg, chromiumNvenc, ...(config.drivers ?? [])]),
     voices: byName('voice providers', [edgeTts, ...(config.voices ?? [])]),

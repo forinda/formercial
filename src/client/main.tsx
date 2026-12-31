@@ -1,11 +1,15 @@
 import './app.css'
 import { createInertiaApp } from '@inertiajs/react'
 import { createRoot, hydrateRoot } from 'react-dom/client'
+import { registerTransitions } from '@/player/transitions'
+import transitions from '@/transitions.config'
 
 // Lazy: each page is its own chunk, fetched when it's first visited, so the
 // first load doesn't download every page. ssr.tsx keeps `eager: true`; the
 // server pays no download for it.
 const pages = import.meta.glob('./pages/**/*.tsx')
+
+registerTransitions(transitions)
 
 createInertiaApp({
   resolve: (name) => {

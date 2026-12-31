@@ -2,7 +2,7 @@
 // or randomness, so a moment in a transition always draws the same frame. The
 // breaking effects cut the old scene's picture with one clip path instead of
 // copying it into pieces, which keeps them cheap to render.
-import type { Transition } from '@/core/project/project'
+import { registerTransitionName } from '@/core/project/project'
 
 export type Look = {
   opacity?: number
@@ -33,7 +33,8 @@ export type Effect = {
  * from. A transition now carries all of that itself.
  */
 export type TransitionSpec = {
-  name: Transition
+  /** Matched against a scene's `transition`, so it is also the name projects use. */
+  name: string
   /** Used when a scene does not set `transitionSeconds`. */
   defaultSeconds: number
   /** What each scene looks like `p` of the way through (0 to 1), in a `w` by `h` stage. */
@@ -260,13 +261,27 @@ for (const spec of TRANSITION_SPECS) {
   BY_NAME.set(spec.name, spec)
 }
 
-/** The registered transition, or `cut` for a name nothing claims. */
-const spec = (kind: Transition): TransitionSpec => BY_NAME.get(kind) ?? BY_NAME.get('cut')!
+/**
+ * Add transitions from src/formercial.config.ts, so a plugin can ship one without
+ * touching the schema's list. Called on the server by createRegistry and in the
+ * browser by the client entry, since the effects have to be in both: the schema
+ * validates names there, and the player draws them here.
+ */
+export function registerTransitions(specs: TransitionSpec[]) {
+  for (const spec of specs) {
+    if (BY_NAME.has(spec.name)) throw new Error(`two transitions are named "${spec.name}"`)
+    BY_NAME.set(spec.name, spec)
+    registerTransitionName(spec.name)
+  }
+}
 
-export const defaultSeconds = (kind: Transition) => spec(kind).defaultSeconds
+/** The registered transition, or `cut` for a name nothing claims. */
+const spec = (kind: string): TransitionSpec => BY_NAME.get(kind) ?? BY_NAME.get('cut')!
+
+export const defaultSeconds = (kind: string) => spec(kind).defaultSeconds
 
 /** What each scene looks like `p` of the way through (0 to 1), in a `w` by `h` stage. */
-export function transitionEffect(kind: Transition, p: number, w: number, h: number): Effect {
+export function transitionEffect(kind: string, p: number, w: number, h: number): Effect {
   return spec(kind).effect(p, w, h)
 }
 
@@ -274,7 +289,7 @@ export function transitionEffect(kind: Transition, p: number, w: number, h: numb
  * The first scene, with nothing before it: a transition that needs an old
  * picture says so with its own `opening`, and the rest play over the stage.
  */
-export function openingEffect(kind: Transition, p: number, w: number, h: number): Effect {
+export function openingEffect(kind: string, p: number, w: number, h: number): Effect {
   const t = spec(kind)
   return (t.opening ?? t.effect)(p, w, h)
 }
