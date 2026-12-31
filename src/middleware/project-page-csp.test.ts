@@ -1,20 +1,26 @@
 import { describe, expect, test } from 'vitest'
-import { isProjectPage } from '@/middleware/project-page-csp'
+import { setsOwnPolicy } from '@/middleware/project-page-csp'
 
-describe('which pages get the policy', () => {
-  test('the editor and the render page, with or without a query', () => {
-    expect(isProjectPage('/p/demo')).toBe(true)
-    expect(isProjectPage('/p/demo/')).toBe(true)
-    expect(isProjectPage('/p/demo/render/9x16')).toBe(true)
-    expect(isProjectPage('/p/demo/render/9x16?t=2')).toBe(true)
+describe('which routes keep their own stricter policy', () => {
+  test('the ones that serve someone else’s file', () => {
+    expect(setsOwnPolicy('/p/demo/file/logo.svg')).toBe(true)
+    expect(setsOwnPolicy('/tools/jobs/1/files/out.pdf')).toBe(true)
+    expect(setsOwnPolicy('/signing/abc')).toBe(true)
+    expect(setsOwnPolicy('/signatures/1')).toBe(true)
   })
 
-  test('not the file route, which sets its own stricter one', () => {
-    // Setting this policy there would replace "sandbox; default-src 'none'"
-    // with something far more permissive.
-    expect(isProjectPage('/p/demo/file/logo.svg')).toBe(false)
-    expect(isProjectPage('/p/demo/renders')).toBe(false)
-    expect(isProjectPage('/api/v1/projects/demo')).toBe(false)
-    expect(isProjectPage('/p')).toBe(false)
+  test('the app’s own pages get the app policy, whatever their case', () => {
+    // The router matches a path case-insensitively, so /P/demo serves the
+    // editor. A case-sensitive check here would have left it with no policy.
+    expect(setsOwnPolicy('/p/demo')).toBe(false)
+    expect(setsOwnPolicy('/P/demo')).toBe(false)
+    expect(setsOwnPolicy('/p/demo/RENDER/9x16')).toBe(false)
+    expect(setsOwnPolicy('/')).toBe(false)
+    expect(setsOwnPolicy('/fun')).toBe(false)
+  })
+
+  test('and the file routes keep theirs whatever their case too', () => {
+    expect(setsOwnPolicy('/P/demo/FILE/logo.svg')).toBe(true)
+    expect(setsOwnPolicy('/TOOLS/jobs/1/files/out.pdf')).toBe(true)
   })
 })
