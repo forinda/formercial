@@ -91,6 +91,43 @@ function bedSource(music: { input: number; copies: number; overlap: number }): {
   return { parts, label: '[bedsrc]' }
 }
 
+/**
+ * Room tone, under everything.
+ *
+ * edge-tts bakes about 0.255 s of leading and 0.36 s of trailing digital zero
+ * into every clip, and `pauseSeconds` adds its own on top: roughly 1.9 s of
+ * mathematically exact silence at a scene boundary. Exact zero does not sound
+ * like a quiet room, it sounds like the audio dropped out — most of all after a
+ * voice with any noise floor at all, and on headphones.
+ *
+ * Pink rather than white: white at this level is a thin hiss, pink sits under
+ * the voice without drawing attention.
+ *
+ * `amplitude` 0.007 measures RMS -60.2 dBFS (peak -48.3, integrated -57.8 LUFS).
+ * The filter's `amplitude` is linear and not a level, so that number comes from
+ * measuring rather than from arithmetic.
+ *
+ * `seed` is not optional: with the default -1 the same command gives different
+ * samples on every run, which would break the render contract that the same
+ * project gives the same file.
+ *
+ * It goes after the normaliser, like the music-only volume, because `loudnorm`
+ * would otherwise take a silent project's tone as the whole programme and lift
+ * it to -14 LUFS. It is also deliberately not faded: the held silence at each
+ * end is exactly where exact zero is most audible.
+ */
+const TONE = (total: number) =>
+  `anoisesrc=color=pink:amplitude=0.007:seed=1:duration=${total}:sample_rate=48000,${FORMAT}`
+
+/** Lay the room tone under a finished chain and close it off with the ceiling. */
+function delivered(total: number, chain: string): string[] {
+  return [
+    `${chain}[mixed]`,
+    `${TONE(total)}[tone]`,
+    `[mixed][tone]amix=inputs=2:normalize=0:duration=longest,${CEILING}[aout]`,
+  ]
+}
+
 export function audioGraph(
   timeline: Timeline,
   music?: { input: number; volume: number; duck: number; copies?: number; overlap?: number },
@@ -105,11 +142,13 @@ export function audioGraph(
     : ''
 
   if (!music) {
-    if (!voice) return { filter: '', inputs }
+    // Nothing spoken and no bed: the picture used to carry an exactly silent
+    // track, which is the worst case this tone exists for.
+    if (!voice) return { filter: delivered(timeline.total, TONE(timeline.total)).join(';'), inputs }
     // The voice ends with the last clip, but the picture holds on after it.
     // Unpadded, the audio stream stops there, short of the video.
     return {
-      filter: [...parts, `${voice},apad,${NORMALISE},${CEILING}[aout]`].join(';'),
+      filter: [...parts, ...delivered(timeline.total, `${voice},apad,${NORMALISE}`)].join(';'),
       inputs,
     }
   }
@@ -124,8 +163,11 @@ export function audioGraph(
     return {
       filter: [
         ...src.parts,
-        `${src.label}${FORMAT},atrim=0:${timeline.total},${NORMALISE},` +
-          `volume=${music.volume},${fades(timeline.total)},${CEILING}[aout]`,
+        ...delivered(
+          timeline.total,
+          `${src.label}${FORMAT},atrim=0:${timeline.total},${NORMALISE},` +
+            `volume=${music.volume},${fades(timeline.total)}`,
+        ),
       ].join(';'),
       inputs,
     }
@@ -148,8 +190,11 @@ export function audioGraph(
       `[vkey]apad[vkeyed]`,
       `${bed}[bed]`,
       `[bed][vkeyed]sidechaincompress=threshold=0.03:ratio=${ratio}:attack=20:release=300[ducked]`,
-      `[vmix][ducked]amix=inputs=2:normalize=0:duration=longest,` +
-        `${NORMALISE},${fades(timeline.total)},${CEILING}[aout]`,
+      ...delivered(
+        timeline.total,
+        `[vmix][ducked]amix=inputs=2:normalize=0:duration=longest,` +
+          `${NORMALISE},${fades(timeline.total)}`,
+      ),
     ].join(';'),
     inputs,
   }
