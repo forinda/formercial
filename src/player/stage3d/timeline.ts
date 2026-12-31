@@ -18,7 +18,12 @@ export interface ActorState {
   position: Vec3
   /** Radians. */
   rotate: number
-  scale: number
+  /** Radians around the side-to-side axis: nose up and down. */
+  tilt: number
+  /** Radians around the forward axis: a lean. */
+  roll: number
+  /** Per axis, so an actor can be stretched as well as sized. */
+  scale: Vec3
   visible: boolean
   open: number
   /** How far it has moved in total, which turns a car's wheels. */
@@ -43,6 +48,8 @@ export const WALK_STRIDE = 1.72
 const TAU = Math.PI * 2
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k
+/** One number means all three axes; the schema takes either. */
+const sized = (s: number | Vec3): Vec3 => (typeof s === 'number' ? [s, s, s] : [...s])
 const lerp3 = (a: Vec3, b: Vec3, k: number): Vec3 => [
   lerp(a[0], b[0], k),
   lerp(a[1], b[1], k),
@@ -73,10 +80,37 @@ export function stageProblems(b: Pick<Stage3d, 'actors' | 'timeline'>): string[]
     if (ids.has(actor.id)) problems.push(`two actors are called "${actor.id}"`)
     ids.add(actor.id)
   }
+  for (const actor of b.actors) {
+    if (actor.parent === undefined) continue
+    if (actor.parent === actor.id) problems.push(`"${actor.id}" is its own parent`)
+    else if (!ids.has(actor.parent))
+      problems.push(`"${actor.id}" sits on "${actor.parent}", which is not an actor`)
+  }
+  const loop = parentLoop(b.actors)
+  if (loop) problems.push(`these actors sit on each other: ${loop.join(' on ')}`)
   for (const a of b.timeline) {
     if (a.actor !== 'camera' && !ids.has(a.actor)) problems.push(`no actor called "${a.actor}"`)
   }
   return problems
+}
+
+/**
+ * The first cycle in the parent chains, as the ids that form it.
+ *
+ * A cycle is not a drawing problem to be noticed later: attaching a to b and b
+ * to a detaches both from the scene, and the actors simply never appear. Said
+ * here, with the names, before anything is built.
+ */
+function parentLoop(actors: Stage3d['actors']): string[] | undefined {
+  const parents = new Map(actors.map((a) => [a.id, a.parent]))
+  for (const actor of actors) {
+    const seen: string[] = []
+    for (let id: string | undefined = actor.id; id !== undefined; id = parents.get(id)) {
+      if (seen.includes(id)) return [...seen.slice(seen.indexOf(id)), id]
+      seen.push(id)
+    }
+  }
+  return undefined
 }
 
 /** A clip that can't play would otherwise do nothing, with no sign of why. */
@@ -114,7 +148,9 @@ export function stageAt(b: Pick<Stage3d, 'actors' | 'timeline' | 'camera'>, t: n
     const s: ActorState = {
       position: [...actor.position],
       rotate: (actor.rotate * Math.PI) / 180,
-      scale: actor.scale,
+      tilt: (actor.tilt * Math.PI) / 180,
+      roll: (actor.roll * Math.PI) / 180,
+      scale: sized(actor.scale),
       visible: !actor.hidden,
       open: 0,
       travelled: 0,
@@ -152,7 +188,33 @@ export function stageAt(b: Pick<Stage3d, 'actors' | 'timeline' | 'camera'>, t: n
         s.position = lerp3(from, a.move, k)
       }
       if (a.rotate !== undefined) s.rotate = turn(s.rotate, (a.rotate * Math.PI) / 180, k)
-      if (a.scale !== undefined) s.scale = lerp(s.scale, a.scale, k)
+      if (a.tilt !== undefined) s.tilt = lerp(s.tilt, (a.tilt * Math.PI) / 180, k)
+      if (a.roll !== undefined) s.roll = lerp(s.roll, (a.roll * Math.PI) / 180, k)
+      if (a.look) {
+        // Turn and tilt together, from where the actor is to where it should be
+        // looking. The stage applies these as a YXZ Euler, whose forward is
+        // (sin y cos x, -sin x, cos y cos x): with these two angles that is
+        // exactly the direction below, so the actor points at the point and not
+        // near it.
+        const [dx, dy, dz] = [
+          a.look[0] - s.position[0],
+          a.look[1] - s.position[1],
+          a.look[2] - s.position[2],
+        ]
+        const flat = Math.hypot(dx, dz)
+        if (flat > 1e-6 || Math.abs(dy) > 1e-6) {
+          if (flat > 1e-6) s.rotate = turn(s.rotate, Math.atan2(dx, dz), k)
+          s.tilt = lerp(s.tilt, -Math.atan2(dy, flat), k)
+        }
+      }
+      if (a.scale !== undefined) {
+        const to = sized(a.scale)
+        s.scale = [
+          lerp(s.scale[0], to[0], k),
+          lerp(s.scale[1], to[1], k),
+          lerp(s.scale[2], to[2], k),
+        ]
+      }
       if (a.open !== undefined) s.open = lerp(s.open, a.open, k)
       if (a.show !== undefined) s.visible = a.show
       const walks = person && a.move && !a.clip && a.seconds > 0
@@ -204,11 +266,13 @@ export function stageAt(b: Pick<Stage3d, 'actors' | 'timeline' | 'camera'>, t: n
 /** How fast a walk plays so the feet keep pace with the ground. */
 function walkSpeed(mine: Action[], a: Action, actor: Stage3d['actors'][number]): number {
   let from: Vec3 = [...actor.position]
-  let scale = actor.scale
+  // Height, not all three: a stride is as long as the legs taking it, and a
+  // person stretched sideways still covers the ground at their own height.
+  let scale = sized(actor.scale)[1]
   for (const earlier of mine) {
     if (earlier === a) break
     if (earlier.move) from = earlier.move
-    if (earlier.scale !== undefined) scale = earlier.scale
+    if (earlier.scale !== undefined) scale = sized(earlier.scale)[1]
   }
   return distance(from, a.move!) / a.seconds / (WALK_STRIDE * scale)
 }

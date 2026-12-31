@@ -232,6 +232,116 @@ describe('stage3d timeline', () => {
   })
 })
 
+describe('rig verbs', () => {
+  test('scale takes one number or three, and eases either way', () => {
+    const b = block(
+      [{ kind: 'box', id: 'a', position: [0, 0, 0], size: [1, 1, 1], scale: [1, 2, 1] }],
+      [{ at: 0, actor: 'a', seconds: 2, ease: 'linear', scale: [3, 2, 1] }],
+    )
+    expect(stageAt(b, 0).actors.get('a')!.scale).toEqual([1, 2, 1])
+    expect(stageAt(b, 1).actors.get('a')!.scale).toEqual([2, 2, 1])
+    // One number still means all three, which is what every project written so
+    // far says.
+    const plain = block([{ kind: 'tree', id: 't', scale: 1.5 }])
+    expect(stageAt(plain, 0).actors.get('t')!.scale).toEqual([1.5, 1.5, 1.5])
+  })
+
+  test('a stretched person still walks at their own height', () => {
+    // A stride is as long as the legs taking it: stretching someone sideways
+    // must not make their feet skate.
+    const wide = block(
+      [{ ...person, scale: [3, 1, 1] }],
+      [{ at: 0, actor: 'a', seconds: 2, ease: 'linear', move: [WALK_STRIDE * 2, 0, 0] }],
+    )
+    expect(stageAt(wide, 1).actors.get('a')!.clip).toMatchObject({ name: 'walk' })
+    const tall = block(
+      [{ ...person, scale: [1, 2, 1] }],
+      [{ at: 0, actor: 'a', seconds: 2, ease: 'linear', move: [WALK_STRIDE * 2, 0, 0] }],
+    )
+    // Twice the height, half the strides over the same ground.
+    const speedOf = (b: Stage3d) => stageAt(b, 1).actors.get('a')!.clip!.time
+    expect(speedOf(tall)).toBeCloseTo(speedOf(wide) / 2, 5)
+  })
+
+  test('tilt and roll ease like the turn does', () => {
+    const b = block(
+      [{ kind: 'box', id: 'a', size: [1, 1, 1], tilt: 0, roll: 0 }],
+      [{ at: 0, actor: 'a', seconds: 2, ease: 'linear', tilt: 90, roll: -45 }],
+    )
+    const half = stageAt(b, 1).actors.get('a')!
+    expect(half.tilt).toBeCloseTo(Math.PI / 4, 5)
+    expect(half.roll).toBeCloseTo(-Math.PI / 8, 5)
+    const rest = stageAt(b, 5).actors.get('a')!
+    expect(rest.tilt).toBeCloseTo(Math.PI / 2, 5)
+    expect(rest.roll).toBeCloseTo(-Math.PI / 4, 5)
+  })
+
+  test('look points at the point, not near it', () => {
+    // The stage writes these as an XYZ Euler, whose forward is
+    // (sin y, -sin x cos y, cos x cos y). Rebuilt here from the two angles and
+    // compared with the direction itself, so the convention cannot drift.
+    const b = block(
+      [{ kind: 'box', id: 'a', position: [0, 0, 0], size: [1, 1, 1] }],
+      [{ at: 0, actor: 'a', seconds: 0, ease: 'linear', look: [3, 4, 5] }],
+    )
+    const { rotate: y, tilt: x } = stageAt(b, 1).actors.get('a')!
+    const forward = [Math.sin(y) * Math.cos(x), -Math.sin(x), Math.cos(y) * Math.cos(x)]
+    const length = Math.hypot(3, 4, 5)
+    expect(forward[0]).toBeCloseTo(3 / length, 5)
+    expect(forward[1]).toBeCloseTo(4 / length, 5)
+    expect(forward[2]).toBeCloseTo(5 / length, 5)
+  })
+
+  test('look is measured from where the actor is at the time', () => {
+    const b = block(
+      [{ kind: 'box', id: 'a', position: [0, 0, 0], size: [1, 1, 1] }],
+      [
+        { at: 0, actor: 'a', seconds: 2, ease: 'linear', move: [0, 0, 10] },
+        { at: 2, actor: 'a', seconds: 0, ease: 'linear', look: [10, 0, 10] },
+      ],
+    )
+    // Standing at [0,0,10] and looking at [10,0,10] is a quarter turn, not the
+    // 45 degrees it would be from the origin.
+    expect(stageAt(b, 2).actors.get('a')!.rotate).toBeCloseTo(Math.PI / 2, 5)
+  })
+
+  test('an actor can sit on another, and says so when it cannot', () => {
+    // The hierarchy itself is three's: what this owns is the checking, since an
+    // actor attached to nothing, or to a loop, simply never appears.
+    const fine = block([
+      { kind: 'box', id: 'desk', size: [2, 1, 1] },
+      { kind: 'box', id: 'laptop', size: [1, 1, 1], parent: 'desk', position: [0, 1, 0] },
+    ])
+    expect(stageProblems(fine)).toEqual([])
+    const missing = block([{ kind: 'box', id: 'laptop', size: [1, 1, 1], parent: 'desk' }])
+    expect(stageProblems(missing)).toEqual(['"laptop" sits on "desk", which is not an actor'])
+    const itself = block([{ kind: 'box', id: 'a', size: [1, 1, 1], parent: 'a' }])
+    expect(stageProblems(itself)).toContain('"a" is its own parent')
+    const loop = block([
+      { kind: 'box', id: 'a', size: [1, 1, 1], parent: 'b' },
+      { kind: 'box', id: 'b', size: [1, 1, 1], parent: 'a' },
+    ])
+    expect(stageProblems(loop).some((p) => p.startsWith('these actors sit on each other'))).toBe(
+      true,
+    )
+  })
+
+  test('a parented actor keeps its own local transform, whatever its parent does', () => {
+    // The parent moving is the parent's business: the child's numbers are
+    // measured inside it, so they do not change with it.
+    const b = block(
+      [
+        { kind: 'box', id: 'belt', size: [8, 1, 1] },
+        { kind: 'box', id: 'crate', size: [1, 1, 1], parent: 'belt', position: [0, 1, 0] },
+      ],
+      [{ at: 0, actor: 'belt', seconds: 2, ease: 'linear', move: [6, 0, 0] }],
+    )
+    expect(stageAt(b, 1).actors.get('belt')!.position).toEqual([3, 0, 0])
+    expect(stageAt(b, 1).actors.get('crate')!.position).toEqual([0, 1, 0])
+    expect(stageAt(b, 2).actors.get('crate')!.position).toEqual([0, 1, 0])
+  })
+})
+
 describe('the camera field the editor validates against', () => {
   test('it takes a pose or "continue", like the project schema does', () => {
     // The editor's field had the pose-only schema while its label offered

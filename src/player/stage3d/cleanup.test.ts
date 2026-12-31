@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { parseProject } from '@/core/project/project'
 import { resolveTimeline } from '@/core/project/timeline'
 import { createPlayer, sceneNeeds } from '../player'
-import { disposeRenderer, disposeScene, resurface } from './stage'
+import { attachParents, disposeRenderer, disposeScene, resurface } from './stage'
 
 const spy = (o: THREE.EventDispatcher<{ dispose: object }>) => {
   const fn = vi.fn()
@@ -216,5 +216,40 @@ describe("laying a project's materials over a model", () => {
     const material = new THREE.MeshPhysicalMaterial({ roughness: 0.3 })
     resurface(model(material), {})
     expect(material.roughness).toBe(0.3)
+  })
+})
+
+describe('an actor that sits on another', () => {
+  const piece = (id: string, parent?: string) => ({
+    actor: parent === undefined ? { id } : { id, parent },
+    root: new THREE.Group(),
+  })
+
+  test('it hangs off that actor, so it moves with it', () => {
+    const desk = piece('desk')
+    const laptop = piece('laptop', 'desk')
+    const scene = new THREE.Scene()
+    scene.add(desk.root, laptop.root)
+    attachParents([desk, laptop])
+    expect(laptop.root.parent).toBe(desk.root)
+
+    // And the two transforms compose: the laptop's numbers are measured inside
+    // the desk, which is the whole point of saying `parent`.
+    desk.root.position.set(5, 0, -2)
+    laptop.root.position.set(0, 1, 0)
+    scene.updateMatrixWorld(true)
+    const world = new THREE.Vector3()
+    laptop.root.getWorldPosition(world)
+    expect([world.x, world.y, world.z]).toEqual([5, 1, -2])
+  })
+
+  test('a parent that does not exist leaves the actor where it was', () => {
+    // stageProblems has already refused the block by name; this must not be the
+    // thing that throws.
+    const laptop = piece('laptop', 'desk')
+    const scene = new THREE.Scene()
+    scene.add(laptop.root)
+    expect(() => attachParents([laptop])).not.toThrow()
+    expect(laptop.root.parent).toBe(scene)
   })
 })
