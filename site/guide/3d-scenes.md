@@ -29,6 +29,12 @@ Everything happens on the timeline, and each entry says when, to what, and what 
 
 The scene lasts until its last entry ends, or longer if its voice line is longer. To hold a pose or a dance, give the camera or an actor an entry that ends later.
 
+## The light around everything
+
+Every light mode now has image-based lighting: metals reflect, glass has a sheen, and a loaded model looks like it did in Blender rather than black and flat. Without an HDRI of your own a built-in room stands in.
+
+Give your own with `"world": { "env": "media/sky.hdr" }` — a `.hdr` or `.exr` in the project. `studio` is lit by it alone; `day` and `night` already have a sun and a sky light balanced against each other, so they take a measured share of it rather than all of it.
+
 ## Carrying on from the last scene
 
 Write `"camera": "continue"` and the scene starts with the camera exactly where the previous 3D scene left it — the same position, target, size, lens and view. With `"transition": "cut"` that reads as one continuous move across the cut, instead of two poses copied by hand that drift a hundredth apart and jump.

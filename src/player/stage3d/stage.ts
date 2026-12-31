@@ -3,6 +3,8 @@
 // so any moment can be drawn in any order.
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { EXRLoader } from 'three/addons/loaders/EXRLoader.js'
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js'
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
@@ -483,11 +485,64 @@ function buildActor(a: Actor, ctx: BlockCtx): Built | Promise<Built> {
   return build(a, ctx, THREE)
 }
 
+/**
+ * The light around everything, baked for the renderer.
+ *
+ * An HDRI when the project gives one, and the built-in room otherwise. There is
+ * no third option: a PBR material with nothing around it reads black in its
+ * metal and reflects nothing, which is what made loaded models look wrong under
+ * every mode but `studio`.
+ */
+async function environment(
+  gl: THREE.WebGLRenderer,
+  file: string | undefined,
+  url: (p: string) => string,
+): Promise<THREE.Texture> {
+  const pmrem = new THREE.PMREMGenerator(gl)
+  try {
+    if (file) {
+      // .exr and .hdr are different formats with the same job; the schema allows
+      // both, so both are read.
+      const Loader = file.endsWith('.exr') ? EXRLoader : RGBELoader
+      const map = await new Loader().loadAsync(url(file))
+      map.mapping = THREE.EquirectangularReflectionMapping
+      const baked = pmrem.fromEquirectangular(map).texture
+      // The equirectangular original is finished with once it is baked.
+      map.dispose()
+      return baked
+    }
+    const room = new RoomEnvironment()
+    const baked = pmrem.fromScene(room, 0.03).texture
+    // The room is built, baked, and finished with: left alone it is one scene's
+    // worth of geometry leaked per mount.
+    disposeScene(room as unknown as THREE.Scene)
+    return baked
+  } finally {
+    pmrem.dispose()
+  }
+}
+
+/**
+ * How much of that light each mode takes.
+ *
+ * `studio` is lit by the environment and nothing else, so it takes all of it.
+ * `day` and `night` already have a sun and a hemisphere light balanced against
+ * each other, and adding a full environment on top of those would wash them
+ * out: these are enough to put a reflection in metal and a sheen on glass
+ * without changing what the mode looks like.
+ */
+const ENV_INTENSITY: Record<Stage3d['world']['light'], number> = {
+  studio: 1,
+  day: 0.6,
+  night: 0.35,
+}
+
 function lightWorld(
   scene: THREE.Scene,
   world: Stage3d['world'],
   target: THREE.Vector3,
   gl: THREE.WebGLRenderer,
+  env: THREE.Texture,
 ) {
   const sun = new THREE.DirectionalLight('#fff1dd', 3.1)
   sun.castShadow = true
@@ -510,16 +565,12 @@ function lightWorld(
     scene.add(new THREE.HemisphereLight('#c6c0ff', '#4a3a68', 2.4))
     sun.intensity = 3.4
   }
-  if (world.light === 'studio') {
-    const pmrem = new THREE.PMREMGenerator(gl)
-    // The room is built, baked into the PMREM texture, and finished with: left
-    // alone it is one scene's worth of geometry leaked per studio mount.
-    const room = new RoomEnvironment()
-    scene.environment = pmrem.fromScene(room, 0.03).texture
-    disposeScene(room as unknown as THREE.Scene)
-    pmrem.dispose()
-    sun.intensity = 1.5
-  }
+  // Every mode, not only studio. Metals read black and nothing reflects without
+  // something around them, which is the single biggest reason a loaded model
+  // looked wrong here.
+  scene.environment = env
+  scene.environmentIntensity = ENV_INTENSITY[world.light]
+  if (world.light === 'studio') sun.intensity = 1.5
   const [top, bottom] = world.gradient ?? []
   scene.background =
     top && bottom
@@ -570,7 +621,11 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
   const gl = renderer()
   const scene = new THREE.Scene()
   const startCamera = cameraOf(b)
-  lightWorld(scene, b.world, new THREE.Vector3(...startCamera.target), gl)
+  // Awaited before the first frame, like every other asset: mountStage is what
+  // ctx.wait holds the render on, so nothing here can arrive late and make one
+  // frame differ from the same frame drawn again.
+  const env = await environment(gl, b.world.env, (p) => ctx.fileUrl(p))
+  lightWorld(scene, b.world, new THREE.Vector3(...startCamera.target), gl, env)
   // Wait for all of them, so a failed model doesn't leave the others to load unowned.
   const pieces = await Promise.allSettled(
     b.actors.map(async (a) => {

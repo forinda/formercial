@@ -462,6 +462,19 @@ export const Stage3dWorldSchema = z.strictObject({
   /** Color of a floor at height 0; leave it out for no floor. */
   floor: hex.optional(),
   exposure: positive.default(1),
+  /**
+   * An HDRI in the project, like `media/sky.hdr`, used as the light around
+   * everything.
+   *
+   * Without one every light mode still gets image-based lighting from a built-in
+   * room, because a PBR material with nothing around it reads black in its
+   * metal and reflects nothing at all.
+   */
+  env: z
+    .string()
+    .regex(/^media\/[\w./-]+\.(hdr|exr)$/, 'an environment is a .hdr or .exr under media/')
+    .refine((p) => !p.includes('..'), 'an environment path stays inside media/')
+    .optional(),
   /** How far from the target shadows reach, in world units. */
   shadowReach: positive.default(24),
 })
