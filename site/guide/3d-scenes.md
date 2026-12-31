@@ -58,6 +58,7 @@ Write `"camera": "continue"` and the scene starts with the camera exactly where 
 | `flow` | Something moving along a path: traffic, requests, water, current | `path`, `radius`, `speed`, `pattern`, `step`, `color`, `pipe`, `closed` |
 | `graph` | A graph laid out on the ground: services, a pipeline, a state machine | `nodes`, `edges`, `spread`, `node`, `edge`, `traffic`, `speed`, `step`, `pulse` |
 | `model` | A `.glb` file in the project's `media/` folder | `path` |
+| `logo` | An `.svg` in `media/`, given thickness | `path`, `height`, `depth`, `bevel`, `original`, plus a surface |
 
 A surface is `color`, `rough`, `metal`, `coat` for a glossy top coat, and `glow`. Every actor also has an `id`, `position`, `rotate`, `tilt` and `roll` in degrees, `scale` and `hidden`.
 
@@ -146,6 +147,28 @@ Nothing in a flow actually moves — the tube stays put and the pattern on it is
 `back` and `spring` overshoot and come back, which is what makes an arrival read as having weight behind it rather than sliding into place. `drop` is a fall: distance goes with the square of the time.
 
 A person's clips are `walk`, `stand` and `dance`. A walk's speed matches the move, so the feet keep pace with the ground. A clip with `seconds` stops when they're up, and one without keeps playing. A model's clips are whatever its file holds, and if you ask for one it doesn't have, the error lists the ones it does.
+
+### A logo with thickness
+
+The flat text layer draws a logo well when it belongs on the screen. This is for when it has to be *in* the set — lit by the same lights, turning with the camera, catching a reflection off its own bevel:
+
+```json
+{
+  "kind": "logo",
+  "id": "mark",
+  "path": "media/logo.svg",
+  "height": 3,
+  "depth": 0.2,
+  "bevel": 0.25,
+  "color": "#cfd8e3",
+  "metal": 0.7,
+  "rough": 0.25
+}
+```
+
+`height` is how tall it stands in world units and the width follows the artwork; `depth` and `bevel` are fractions of that height, so the same file looks right at any size. It stands on the ground, centred on the actor's position. Set `"original": true` to keep the colours in the file instead of giving the whole thing one surface.
+
+**The file has to have its text converted to outlines.** An SVG with live `<text>` in it loads as the shapes *around* the words and nothing else — a logo with a hole in it. Rather than draw that, the scene stops and says so. In Inkscape it's Path → Object to Path; in Illustrator, Type → Create Outlines. A stroke-only drawing has nothing to give thickness to either, and says that too.
 
 ### A graph that lays itself out
 

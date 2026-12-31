@@ -1,0 +1,116 @@
+// An SVG from the project, given thickness and put in the scene.
+//
+// The flat text layer already draws a logo well when it belongs on the screen.
+// This is for when it has to be in the set: lit by the same lights, turning
+// with the camera, catching a reflection off its own bevel.
+import * as THREE from 'three'
+import { SVGLoader, type SVGResult } from 'three/addons/loaders/SVGLoader.js'
+
+export interface LogoSpec {
+  height: number
+  depth: number
+  bevel: number
+  original: boolean
+}
+
+/**
+ * Why an SVG with live text in it is refused rather than drawn wrong.
+ *
+ * SVGLoader reads shapes, not `<text>`: a logo whose wordmark is still text
+ * loads as the shapes around the words and nothing else, which looks like a
+ * logo with a hole in it rather than like an error. The way out is the same in
+ * every drawing program — convert the text to outlines — so the message says
+ * that instead of naming the loader.
+ */
+export const textProblem = (svg: string): string | undefined =>
+  /<text[\s>]/i.test(svg)
+    ? 'this logo still has live text in it, which loads as a gap. Convert the text to outlines ' +
+      '(Inkscape: Path > Object to Path; Illustrator: Type > Create Outlines) and save it again.'
+    : undefined
+
+/** The shapes in the file, with the fill colour each came with. */
+export function shapesOf(parsed: SVGResult): { shape: THREE.Shape; color: THREE.Color }[] {
+  const out: { shape: THREE.Shape; color: THREE.Color }[] = []
+  for (const path of parsed.paths) {
+    const style = path.userData?.style as { fill?: string; fillOpacity?: number } | undefined
+    // A path with no fill is a stroke-only outline; SVGLoader gives it no
+    // shapes to extrude, and asking for them yields an empty list, not a
+    // crash. Nothing to skip explicitly.
+    const color = new THREE.Color().setStyle(
+      style?.fill && style.fill !== 'none' ? style.fill : '#ffffff',
+    )
+    for (const shape of SVGLoader.createShapes(path)) out.push({ shape, color })
+  }
+  return out
+}
+
+/**
+ * How to place artwork measured in the file's own units so that it stands
+ * `height` tall, centred on x, with its foot on the ground.
+ *
+ * SVG counts y down the page and three counts it up, so the y scale is
+ * negative and the offset is worked out in the flipped frame: after scaling,
+ * the box's lowest drawn point is `-scale * box.max.y`, and lifting by
+ * `scale * box.max.y` puts it on zero. SVGs arrive 24 units tall as often as
+ * 2400, which is why nothing here may assume a size.
+ */
+export function fit(box: THREE.Box3, height: number): { scale: number; offset: [number, number] } {
+  const size = new THREE.Vector3()
+  const centre = new THREE.Vector3()
+  box.getSize(size)
+  box.getCenter(centre)
+  const scale = size.y > 1e-6 ? height / size.y : 1
+  return { scale, offset: [-scale * centre.x, scale * box.max.y] }
+}
+
+export function buildLogo(
+  svg: string,
+  a: LogoSpec,
+  material: THREE.Material,
+): { root: THREE.Object3D } {
+  const problem = textProblem(svg)
+  if (problem) throw new Error(problem)
+  const parsed = new SVGLoader().parse(svg)
+  const shapes = shapesOf(parsed)
+  if (shapes.length === 0)
+    throw new Error(
+      'this logo has no filled shapes to give thickness to. An outline-only drawing needs its ' +
+        'strokes converted to paths first (Inkscape: Path > Stroke to Path).',
+    )
+
+  // Measured flat first, because the thickness and the bevel are fractions of
+  // the finished height and the file's units are unknown until it is read.
+  const flat = new THREE.Box3()
+  for (const { shape } of shapes) {
+    const probe = new THREE.ShapeGeometry(shape)
+    probe.computeBoundingBox()
+    flat.union(probe.boundingBox!)
+    probe.dispose()
+  }
+  const { scale, offset } = fit(flat, a.height)
+  const thickness = Math.max(1e-4, a.height * a.depth) / scale
+  const bevel = thickness * a.bevel
+
+  const group = new THREE.Group()
+  for (const { shape, color } of shapes) {
+    const geometry = new THREE.ExtrudeGeometry(shape, {
+      depth: thickness,
+      bevelEnabled: a.bevel > 0,
+      bevelThickness: bevel,
+      bevelSize: bevel,
+      bevelSegments: 3,
+      curveSegments: 12,
+    })
+    const mesh = new THREE.Mesh(geometry, a.original ? material.clone() : material)
+    if (a.original && 'color' in mesh.material)
+      (mesh.material as THREE.MeshStandardMaterial).color = color
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    group.add(mesh)
+  }
+  group.scale.set(scale, -scale, scale)
+  group.position.set(offset[0], offset[1], 0)
+  const root = new THREE.Group()
+  root.add(group)
+  return { root }
+}
