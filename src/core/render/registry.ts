@@ -3,6 +3,7 @@
 import { registerTransitions } from '@/player/transitions'
 import transitions from '@/transitions.config'
 import '@/actors.config'
+import '@/blocks.config'
 import { edgeTts } from '@/core/voice/edge-tts'
 import type { Check, VoiceProvider } from '@/core/voice/provider'
 import { chromiumFfmpeg, chromiumNvenc } from './chromium-ffmpeg'

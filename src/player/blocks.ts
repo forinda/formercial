@@ -20,11 +20,20 @@ export type BlockCtx = {
 }
 type Of<T extends Block['type']> = Extract<Block, { type: T }>
 export interface BlockDef<B extends Block> {
+  /** The `type` a scene writes to ask for this block. Also its key in the registry. */
+  type: B['type']
   needs(b: B): number
   mount(root: HTMLElement, b: B, ctx: BlockCtx): (local: number) => void
   /** Fills the whole scene behind the other blocks, instead of taking a place in the stack. */
   bleed?: true
 }
+
+/**
+ * One block, declared as a single object. Today that is what it draws and how
+ * long it needs; its CSS, per-format overrides and editor fields follow, each in
+ * its own step, until a block type is one unit instead of a row in four tables.
+ */
+export const defineBlock = <T extends Block['type']>(spec: BlockDef<Of<T>>) => spec
 
 const REVEAL = 0.4
 const DEFAULT_CPS = 34
@@ -699,11 +708,13 @@ function codeRing(text: HTMLElement) {
 }
 
 export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
-  eyebrow: {
+  eyebrow: defineBlock({
+    type: 'eyebrow',
     needs: (b) => (b.at ?? 0) + REVEAL,
     mount: (root, b) => (root.append(el('div', 'eyebrow', esc(b.text))), () => {}),
-  },
-  headline: {
+  }),
+  headline: defineBlock({
+    type: 'headline',
     needs: (b) => (b.at ?? 0) + REVEAL,
     mount(root, b) {
       const text = esc(b.text)
@@ -714,12 +725,14 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
       root.append(el('h2', 'headline', html))
       return () => {}
     },
-  },
-  text: {
+  }),
+  text: defineBlock({
+    type: 'text',
     needs: (b) => (b.at ?? 0) + REVEAL,
     mount: (root, b) => (root.append(el('p', 'text', esc(b.text))), () => {}),
-  },
-  code: {
+  }),
+  code: defineBlock({
+    type: 'code',
     needs: typing,
     mount: (root, b) =>
       typer(
@@ -729,8 +742,9 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
         (s) => highlight(b.lang, s),
         'code',
       )(root, b.at ?? 0),
-  },
-  editor: {
+  }),
+  editor: defineBlock({
+    type: 'editor',
     needs: typing,
     mount(root, b) {
       const at = b.at ?? 0
@@ -789,8 +803,9 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
         caret.hidden = local < at || (v.typed >= b.source.length && Math.floor(local * 2) % 2 === 1)
       }
     },
-  },
-  stack: {
+  }),
+  stack: defineBlock({
+    type: 'stack',
     needs: (b) => Math.max(b.at ?? 0, ...stepTimes(b).map((t) => t.end)),
     mount(root, b) {
       const box = el('div', 'stk')
@@ -821,8 +836,9 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
         note.textContent = view.note
       }
     },
-  },
-  run: {
+  }),
+  run: defineBlock({
+    type: 'run',
     needs: (b) => Math.max(b.at ?? 0, ...stepTimes(b).map((t) => t.end)),
     mount(root, b, ctx) {
       const box = el('div', 'run')
@@ -975,8 +991,9 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
         note.textContent = v.note
       }
     },
-  },
-  revise: {
+  }),
+  revise: defineBlock({
+    type: 'revise',
     needs: (b) => Math.max(b.at ?? 0, ...stepTimes(b).map((t) => t.end)),
     mount(root, b) {
       const box = el('div', 'rev')
@@ -1073,8 +1090,9 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
         })
       }
     },
-  },
-  array: {
+  }),
+  array: defineBlock({
+    type: 'array',
     needs: (b) => Math.max(b.at ?? 0, ...arrayTimes(b).map((t) => t.end)),
     mount(root, b) {
       const box = el('div', 'array')
@@ -1119,13 +1137,15 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
         if (counts) count.textContent = `comparisons: ${view.compares}`
       }
     },
-  },
-  terminal: {
+  }),
+  terminal: defineBlock({
+    type: 'terminal',
     needs: typing,
     mount: (root, b) =>
       typer(b.label, b.source, b.cps ?? DEFAULT_CPS, terminal, 'term')(root, b.at ?? 0),
-  },
-  tree: {
+  }),
+  tree: defineBlock({
+    type: 'tree',
     needs: (b) => (b.at ?? 0) + b.lines.length * 0.5 + REVEAL,
     mount(root, b) {
       const box = el('div', 'tree')
@@ -1142,8 +1162,9 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
         lines.forEach((row, i) => reveal(row, local - (b.at ?? 0) - i * 0.5))
       }
     },
-  },
-  stamp: {
+  }),
+  stamp: defineBlock({
+    type: 'stamp',
     needs: (b) => (b.at ?? 0) + REVEAL,
     mount(root, b) {
       const stamp = el('span', `stamp ${b.tone}`, esc(b.text))
@@ -1152,8 +1173,9 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
         stamp.style.visibility = b.until !== undefined && local >= b.until ? 'hidden' : ''
       }
     },
-  },
-  cards: {
+  }),
+  cards: defineBlock({
+    type: 'cards',
     needs: (b) => (b.at ?? 0) + b.items.length * 0.3 + REVEAL,
     mount(root, b) {
       const box = el('div', 'cards')
@@ -1169,8 +1191,9 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
       root.append(box)
       return (local) => cards.forEach((card, i) => reveal(card, local - (b.at ?? 0) - i * 0.3))
     },
-  },
-  chips: {
+  }),
+  chips: defineBlock({
+    type: 'chips',
     needs: (b) => (b.at ?? 0) + b.items.length * 0.3 + REVEAL,
     mount(root, b) {
       const box = el('div', 'chips', b.label ? `<b>${esc(b.label)}</b>` : '')
@@ -1182,8 +1205,9 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
       root.append(box)
       return (local) => chips.forEach((chip, i) => reveal(chip, local - (b.at ?? 0) - i * 0.3))
     },
-  },
-  icon: {
+  }),
+  icon: defineBlock({
+    type: 'icon',
     needs: (b) => (b.at ?? 0) + b.items.length * 0.3 + REVEAL,
     mount(root, b, ctx) {
       const box = el('div', 'icons')
@@ -1202,8 +1226,9 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
       root.append(box)
       return (local) => items.forEach((fig, i) => reveal(fig, local - (b.at ?? 0) - i * 0.3))
     },
-  },
-  gif: {
+  }),
+  gif: defineBlock({
+    type: 'gif',
     needs: (b) => (b.at ?? 0) + REVEAL,
     mount(root, b, ctx) {
       const fig = el('div', 'icon gif')
@@ -1218,8 +1243,9 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
         draw(Math.max(0, since))
       }
     },
-  },
-  doodle: {
+  }),
+  doodle: defineBlock({
+    type: 'doodle',
     // Every format shares one timeline, so the slower of the two drawings sets it.
     needs: (b) =>
       Math.max(
@@ -1323,8 +1349,9 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
         }
       }
     },
-  },
-  stage3d: {
+  }),
+  stage3d: defineBlock({
+    type: 'stage3d',
     bleed: true,
     needs: (b) => (b.at ?? 0) + stage3dLength(b),
     mount(root, b, ctx) {
@@ -1349,8 +1376,9 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
         paint?.(Math.max(0, local - (b.at ?? 0)))
       }
     },
-  },
-  end: {
+  }),
+  end: defineBlock({
+    type: 'end',
     needs: (b) => (b.at ?? 0) + 3 * 0.8 + REVEAL,
     mount(root, b) {
       const box = el('div', 'end')
@@ -1367,5 +1395,23 @@ export const BLOCKS: { [T in Block['type']]: BlockDef<Of<T>> } = {
         parts.forEach((p, i) => reveal(p, local - (b.at ?? 0) - i * 0.8))
       }
     },
-  },
+  }),
 }
+
+const BY_TYPE = new Map<string, BlockDef<Block>>(
+  Object.entries(BLOCKS) as [string, BlockDef<Block>][],
+)
+
+/**
+ * Add a block type beyond the nineteen above. The player side only: a scene can
+ * only name a block the schema already knows, so a registered one is reachable
+ * from a `custom` scene today and from the schema once it is composed from this
+ * registry too (#152).
+ */
+export function registerBlock(def: BlockDef<Block>) {
+  if (BY_TYPE.has(def.type)) throw new Error(`two blocks are named "${def.type}"`)
+  BY_TYPE.set(def.type, def)
+}
+
+/** What draws this block type, registered or built in. */
+export const blockDef = (type: string) => BY_TYPE.get(type)

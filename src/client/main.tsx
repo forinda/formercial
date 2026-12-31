@@ -4,6 +4,7 @@ import { createRoot, hydrateRoot } from 'react-dom/client'
 import { registerTransitions } from '@/player/transitions'
 import transitions from '@/transitions.config'
 import '@/actors.config'
+import '@/blocks.config'
 
 // Lazy: each page is its own chunk, fetched when it's first visited, so the
 // first load doesn't download every page. ssr.tsx keeps `eager: true`; the

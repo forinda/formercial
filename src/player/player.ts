@@ -5,7 +5,7 @@ import { TWO_TALL_LINES, captionChunks } from '@/core/media/caption-chunks'
 import { fontFaceCss } from '@/core/assets/fonts'
 import { FORMATS, type Format, type Project, type Scene } from '@/core/project/project'
 import type { Timeline, TimelineScene } from '@/core/project/timeline'
-import { BLOCKS, reveal, type BlockCtx } from './blocks'
+import { type BlockCtx, type BlockDef, blockDef, reveal } from './blocks'
 import { compileDraw } from './custom'
 import { esc } from './highlight'
 import { SCENE_CSS, STAGE_CSS, UNIT, boxColors } from './styles'
@@ -27,11 +27,21 @@ export interface Player {
   loaded(): Promise<void>
 }
 
+/**
+ * The schema refuses a block type nothing knows, so a miss here means a plugin
+ * registered a shape without the thing that draws it. Said plainly beats a blank.
+ */
+function defOf(type: string): BlockDef<never> {
+  const def = blockDef(type)
+  if (!def) throw new Error(`the block type "${type}" has nothing to draw it`)
+  return def as BlockDef<never>
+}
+
 /** How long a scene's blocks take to finish appearing, plus time to read them. */
 export function sceneNeeds(scene: Scene, read = 1): number {
   if (scene.kind !== 'blocks' || scene.blocks.length === 0) return 0
   const needs = (b: Scene & { kind: 'blocks' }) =>
-    b.blocks.map((block) => (BLOCKS[block.type].needs as (x: typeof block) => number)(block))
+    b.blocks.map((block) => (defOf(block.type).needs as (x: typeof block) => number)(block))
   return Math.max(...needs(scene)) + read
 }
 
@@ -140,15 +150,12 @@ export function createPlayer(
         wrap.className = 'block'
         body.append(wrap)
         try {
+          const def = defOf(block.type)
           const paint = (
-            BLOCKS[block.type].mount as (
-              r: HTMLElement,
-              b: typeof block,
-              c: BlockCtx,
-            ) => (l: number) => void
+            def.mount as (r: HTMLElement, b: typeof block, c: BlockCtx) => (l: number) => void
           )(wrap, block, ctx)
           // A full-bleed block fills the scene, so it doesn't lift in like the others.
-          const still = 'bleed' in BLOCKS[block.type]
+          const still = 'bleed' in def
           return (local: number) => {
             if (!still) reveal(wrap, local - (block.at ?? 0))
             paint(local)
