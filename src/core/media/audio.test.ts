@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -40,13 +40,28 @@ describe('audioGraph', () => {
   })
 
   test('voice alone is padded, so the picture never outlasts the sound', () => {
-    expect(audioGraph(VOICED).filter).toContain('amix=inputs=1:normalize=0,apad[aout]')
+    expect(audioGraph(VOICED).filter).toContain('amix=inputs=1:normalize=0,apad,')
   })
 
   test('the sidechain key is padded, so the bed survives the last spoken word', () => {
     const { filter } = audioGraph(VOICED, { input: 2, volume: 0.3, duck: 0.35 })
     expect(filter).toContain('[vkey]apad[vkeyed]')
     expect(filter).toContain('[bed][vkeyed]sidechaincompress=')
+  })
+
+  test('every soundtrack ends through the master chain', () => {
+    // Platforms only turn a video down, so an unnormalised render stays quiet.
+    const ends = [
+      audioGraph(VOICED).filter,
+      audioGraph(VOICED, { input: 2, volume: 0.3, duck: 0.35 }).filter,
+      audioGraph(timeline({ start: 0, length: 2 }), { input: 1, volume: 0.3, duck: 0.35 }).filter,
+    ]
+    for (const filter of ends) {
+      expect(filter).toContain('loudnorm=I=-14:TP=-1.5:LRA=11')
+      // loudnorm emits 192 kHz whatever goes in.
+      expect(filter).toMatch(/loudnorm=[^,]+,aresample=48000,alimiter=/)
+      expect(filter).toMatch(/alimiter=limit=0\.95:level=disabled\[aout\]$/)
+    }
   })
 
   test('clips are delayed to their scene start, and listed in order', () => {
@@ -159,10 +174,31 @@ describe('audioGraph, run through ffmpeg', () => {
       ])
         .toString()
         .trim()
+    // What a platform would measure on the delivered file. loudnorm prints its
+    // summary to stderr, so this reads stderr rather than stdout.
+    const measured = spawnSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-nostats',
+        '-i',
+        out,
+        '-af',
+        'loudnorm=print_format=summary',
+        '-f',
+        'null',
+        '-',
+      ],
+      { encoding: 'utf8' },
+    ).stderr
+    const reading = (label: string) =>
+      Number(new RegExp(`Input ${label}:\\s*(-?[\\d.]+)`).exec(measured)?.[1])
     return {
       rate: Number(probe('stream=sample_rate', 'a:0')),
       channels: Number(probe('stream=channels', 'a:0')),
       seconds: Number(probe('stream=duration', 'a:0')),
+      lufs: reading('Integrated'),
+      peak: reading('True Peak'),
       total,
     }
   }
@@ -178,6 +214,15 @@ describe('audioGraph, run through ffmpeg', () => {
     if (!ready) return ctx.skip()
     const { seconds, total } = soundtrack(true)
     expect(Math.abs(seconds - total)).toBeLessThan(0.2)
+  }, 60_000)
+
+  test('the delivered file lands near -14 LUFS, under the peak ceiling', (ctx) => {
+    if (!ready) return ctx.skip()
+    const { lufs, peak } = soundtrack(true)
+    // Single-pass loudnorm, so about a LU of slack; the quiet source it starts
+    // from measures near -21.
+    expect(Math.abs(lufs - -14)).toBeLessThan(1.5)
+    expect(peak).toBeLessThan(-1)
   }, 60_000)
 
   test('the soundtrack runs the full length of the picture, without music', (ctx) => {

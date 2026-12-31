@@ -86,7 +86,8 @@ describe('audioGraph', () => {
     expect(g.filter).toContain('adelay=0:all=1[v0]')
     expect(g.filter).toContain('adelay=4000:all=1[v1]')
     // apad: the picture holds on after the last clip, and the sound goes with it.
-    expect(g.filter).toMatch(/amix=inputs=2:normalize=0,apad\[aout\]$/)
+    expect(g.filter).toContain('amix=inputs=2:normalize=0,apad,')
+    expect(g.filter).toMatch(/\[aout\]$/)
   })
 
   test('music is ducked by the voice', () => {
