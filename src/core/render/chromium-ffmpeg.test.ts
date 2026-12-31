@@ -9,7 +9,8 @@ import { parseProject, starterProject } from '@/core/project/project'
 import { resolveTimeline } from '@/core/project/timeline'
 import { withWorkdir } from '@/core/storage/workdir'
 import { createWorkspace } from '@/core/storage/workspace'
-import { chromiumFfmpeg, chromiumNvenc } from './chromium-ffmpeg'
+import { hasCommand } from '@/core/media/media'
+import { bedPlan, chromiumFfmpeg, chromiumNvenc } from './chromium-ffmpeg'
 import type { RenderJob } from './driver'
 
 // A page implementing the render contract: colour from t, and an error once
@@ -168,4 +169,53 @@ describe('chromium-ffmpeg', () => {
     ).rejects.toThrow('scene b')
     expect(existsSync(seen)).toBe(false)
   }, 60_000)
+})
+
+describe('bedPlan', () => {
+  let ready = false
+  let dir = ''
+  beforeAll(async () => {
+    ready = await hasCommand('ffmpeg')
+    if (!ready) return
+    dir = mkdtempSync(join(tmpdir(), 'formercial-bed-'))
+  })
+  /** A sine track of `seconds`, ending away from a zero crossing. */
+  const track = (seconds: number) => {
+    const file = join(dir, `t${seconds}.wav`)
+    if (!existsSync(file))
+      execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        `sine=frequency=333:duration=${seconds}:sample_rate=48000`,
+        '-ac',
+        '2',
+        file,
+      ])
+    return file
+  }
+
+  test('a track that already outlasts the picture is used once', async (ctx) => {
+    if (!ready) return ctx.skip()
+    expect(await bedPlan(track(8), 5)).toMatchObject({ copies: 1, loop: false })
+  })
+
+  test('a shorter track is repeated in enough crossfaded copies to cover it', async (ctx) => {
+    if (!ready) return ctx.skip()
+    const { copies, overlap, loop } = await bedPlan(track(4), 10)
+    expect(loop).toBe(false)
+    // Each copy after the first adds (4 - overlap) seconds.
+    expect(4 + (copies - 1) * (4 - overlap)).toBeGreaterThanOrEqual(10)
+    // And no more copies than that needs.
+    expect(4 + (copies - 2) * (4 - overlap)).toBeLessThan(10)
+  })
+
+  test('too many seams falls back to the demuxer loop rather than a huge input list', async (ctx) => {
+    if (!ready) return ctx.skip()
+    // A 2 s sample under a 10 minute lesson would be hundreds of inputs.
+    expect(await bedPlan(track(2), 600)).toMatchObject({ copies: 1, loop: true })
+  })
 })

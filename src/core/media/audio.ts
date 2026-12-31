@@ -38,9 +38,62 @@ const FORMAT = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo'
 const NORMALISE = 'loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000'
 const CEILING = 'alimiter=limit=0.95:level=disabled'
 
+/**
+ * The bed is looped to outlast the picture and then cut by `-t`, so without this
+ * it starts abruptly on frame 0 and is chopped off mid-note at the end.
+ *
+ * Placed after the normaliser, not before it: single-pass `loudnorm` adapts as
+ * it goes, so a fade underneath it gets partly lifted back out. Last before the
+ * ceiling, the shape is final.
+ *
+ * Applying it to the whole mix rather than to the bed alone costs nothing — a
+ * project holds silent padding at each end, which is what these seconds are —
+ * and it keeps the fade from being undone by the master chain.
+ *
+ * A short render has no room for the full 1 s and 1.5 s. Held to a sixth of the
+ * running time each: a third would leave a 3 s render fading for two of its
+ * three seconds, which measurably drags its delivered loudness down.
+ */
+function fades(total: number): string {
+  const inSec = Math.min(1, total / 6)
+  const outSec = Math.min(1.5, total / 6)
+  const start = Math.max(inSec, total - outSec)
+  return `afade=t=in:st=0:d=${inSec.toFixed(3)},afade=t=out:st=${start.toFixed(3)}:d=${outSec.toFixed(3)}`
+}
+
+/**
+ * The bed's source, before anything is done to it.
+ *
+ * A track shorter than the picture has to repeat. Concatenating it to itself —
+ * which is what `-stream_loop` does — clicks at every seam unless the track
+ * happens to begin and end at a zero crossing, and a phrase cut in half is
+ * audible even when it doesn't. `acrossfade` needs two streams to overlap, so
+ * the copies are separate inputs, chained.
+ *
+ * `copies` of 1 means the track already outlasts the picture, or that there are
+ * too many seams to be worth this, and the caller is looping it at the demuxer
+ * instead.
+ */
+function bedSource(music: { input: number; copies: number; overlap: number }): {
+  parts: string[]
+  label: string
+} {
+  if (music.copies < 2) return { parts: [], label: `[${music.input}:a]` }
+  const parts: string[] = []
+  for (let i = 0; i < music.copies; i++) parts.push(`[${music.input + i}:a]${FORMAT}[c${i}]`)
+  let left = '[c0]'
+  for (let i = 1; i < music.copies; i++) {
+    const out = i === music.copies - 1 ? '[bedsrc]' : `[x${i}]`
+    // Triangular on both sides: equal-gain, so the overlap doesn't dip.
+    parts.push(`${left}[c${i}]acrossfade=d=${music.overlap.toFixed(3)}:c1=tri:c2=tri${out}`)
+    left = out
+  }
+  return { parts, label: '[bedsrc]' }
+}
+
 export function audioGraph(
   timeline: Timeline,
-  music?: { input: number; volume: number; duck: number },
+  music?: { input: number; volume: number; duck: number; copies?: number; overlap?: number },
 ): { filter: string; inputs: string[] } {
   const voiced = timeline.scenes.filter((s) => s.clip)
   const inputs = voiced.map((s) => s.clip!.path)
@@ -60,22 +113,34 @@ export function audioGraph(
       inputs,
     }
   }
+  const src = bedSource({
+    input: music.input,
+    copies: music.copies ?? 1,
+    overlap: music.overlap ?? 2,
+  })
   if (!voice) {
     // Nothing to balance the bed against: `volume` is the level the author
     // asked for, so it goes after the normaliser rather than under it.
     return {
-      filter: `[${music.input}:a]${FORMAT},${NORMALISE},volume=${music.volume},${CEILING}[aout]`,
+      filter: [
+        ...src.parts,
+        `${src.label}${FORMAT},atrim=0:${timeline.total},${NORMALISE},` +
+          `volume=${music.volume},${fades(timeline.total)},${CEILING}[aout]`,
+      ].join(';'),
       inputs,
     }
   }
   // With voice, `volume` is a balance against it, so it belongs before the mix.
-  const bed = `[${music.input}:a]volume=${music.volume},${FORMAT}`
+  // atrim bounds the looped bed inside the graph, rather than leaving it to the
+  // output `-t` alone, so the fade-out has a known end to sit against.
+  const bed = `${src.label}volume=${music.volume},${FORMAT},atrim=0:${timeline.total}`
   // While the voice is louder than the threshold, the music is pressed down by
   // about `duck` (ratio ≈ 1/duck); it comes back over `release` ms.
   const ratio = Math.min(20, Math.max(1, 1 / Math.max(music.duck, 0.05))).toFixed(2)
   return {
     filter: [
       ...parts,
+      ...src.parts,
       `${voice}[vo]`,
       `[vo]asplit=2[vmix][vkey]`,
       // sidechaincompress ends when its shortest input ends, and the key is the
@@ -83,7 +148,8 @@ export function audioGraph(
       `[vkey]apad[vkeyed]`,
       `${bed}[bed]`,
       `[bed][vkeyed]sidechaincompress=threshold=0.03:ratio=${ratio}:attack=20:release=300[ducked]`,
-      `[vmix][ducked]amix=inputs=2:normalize=0:duration=longest,${NORMALISE},${CEILING}[aout]`,
+      `[vmix][ducked]amix=inputs=2:normalize=0:duration=longest,` +
+        `${NORMALISE},${fades(timeline.total)},${CEILING}[aout]`,
     ].join(';'),
     inputs,
   }
