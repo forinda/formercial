@@ -297,13 +297,21 @@ export function buildAxes(a: AxesSpec, font = 'sans-serif'): { root: THREE.Objec
     plate.position.copy(vec(way).multiplyScalar(a.size + 0.35))
     root.add(plate)
     if (!a.ticks) continue
-    // A mark every unit, so the axis is a ruler rather than a line.
-    for (let i = 1; i <= Math.floor(a.size); i++) {
-      const tick = bar(a.color, 0.05)
-      tick.shaft.scale.set(1, 0.12, 1)
-      tick.shaft.position.copy(vec(way).multiplyScalar(i))
-      root.add(tick.shaft)
-    }
+    // A mark every unit, so the axis is a ruler rather than a line. One
+    // instanced mesh for all of them: an axis two hundred units long is six
+    // hundred marks, and six hundred meshes is six hundred draw calls for
+    // what is geometrically one shape repeated.
+    const marks = Math.floor(a.size)
+    if (marks < 1) continue
+    const sample = bar(a.color, 0.05)
+    const ticks = new THREE.InstancedMesh(sample.shaft.geometry, sample.material, marks)
+    ticks.frustumCulled = false
+    const place = new THREE.Matrix4()
+    const turn = new THREE.Quaternion()
+    const tall = new THREE.Vector3(1, 0.12, 1)
+    for (let i = 1; i <= marks; i++)
+      ticks.setMatrixAt(i - 1, place.compose(vec(way).multiplyScalar(i), turn, tall))
+    root.add(ticks)
   }
   return { root }
 }

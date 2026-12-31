@@ -483,7 +483,7 @@ const BUILT_IN_ACTORS = z.discriminatedUnion('kind', [
     /** The board's width and height in world units. */
     size: z.tuple([positive.max(40), positive.max(40)]).default([4, 2.6]),
     /** Seconds of the scene along the bottom. */
-    seconds: positive.max(120).default(4),
+    seconds: z.number().min(0.05).max(120).default(4),
     /** The top of the scale. Left out, it grows to fit what has been plotted. */
     top: positive.max(1000).optional(),
     /** How many points are sampled across the width. */
@@ -1426,10 +1426,14 @@ export function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
   // every point of it reads the whole stage again, every frame. Charged
   // steeply for that reason — a handful of long trails is a slideshow.
   if (a.kind === 'trail') return a.points * 2_000
-  if (a.kind === 'measure') return 2_000
-  if (a.kind === 'angle') return ARC_POINTS * 400
-  if (a.kind === 'axes') return 1_000 + a.grid * a.size * 400
-  if (a.kind === 'plot') return 4_000
+  if (a.kind === 'measure') return 2_000 + (a.label ? LABEL_COST : 0)
+  if (a.kind === 'angle') return ARC_POINTS * 400 + (a.label ? LABEL_COST : 0)
+  if (a.kind === 'axes')
+    return (
+      1_000 + 3 * LABEL_COST + a.grid * a.size * 400 + (a.ticks ? 3 * Math.floor(a.size) * 400 : 0)
+    )
+  // Every point is a sample of the whole stage, and a speed is two of them.
+  if (a.kind === 'plot') return LABEL_COST + a.points * (a.quantity === 'speed' ? 6_000 : 2_000)
   if (a.kind === 'person') return 10_000
   if (a.kind === 'building') return 5_000 + (a.label ? LABEL_COST : 0)
   if (a.kind === 'car') return 5_000

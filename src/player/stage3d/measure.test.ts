@@ -138,8 +138,11 @@ describe('an angle', () => {
 describe('the axes', () => {
   test('three arms, their letters, a grid and a tick per unit', () => {
     const built = buildAxes({ size: 3, grid: 1, ticks: true, color: '#8aa0b8' })
-    // Grid, then per axis: the arm, its letter, and three ticks.
-    expect(built.root.children).toHaveLength(1 + 3 * (1 + 1 + 3))
+    // Grid, then per axis: the arm, its letter, and its marks in one mesh.
+    expect(built.root.children).toHaveLength(1 + 3 * 3)
+    const ticks = built.root.children.filter((c) => (c as THREE.InstancedMesh).isInstancedMesh)
+    expect(ticks).toHaveLength(3)
+    expect((ticks[0] as THREE.InstancedMesh).count).toBe(3)
   })
 
   test('and no grid when the scene asked for none', () => {
@@ -180,6 +183,15 @@ describe('a plot beside the motion', () => {
     expect(whole).toHaveLength(9)
     // And it is the same curve however many times it is asked for.
     expect(curveTo(spec(), 1, at(b))).toEqual(half)
+  })
+
+  test('never more readings than points, even for a span too small to step along', () => {
+    // A step that rounds to nothing would be a loop that never ends and a
+    // list that never stops growing — and the stage budget cannot save a tab
+    // from a loop still inside its first frame. The schema keeps `seconds`
+    // above a twentieth, and the sampler counts rather than walks.
+    const b = rising()
+    expect(curveTo(spec({ seconds: 5e-324, points: 16 }), 2, at(b)).length).toBeLessThanOrEqual(16)
   })
 
   test('nothing to draw before the scene starts', () => {

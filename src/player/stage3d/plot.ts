@@ -52,7 +52,13 @@ export function curveTo(a: PlotSpec, seconds: number, stageAt: At): number[] {
   if (upto <= 0) return []
   const gap = a.seconds / (a.points - 1)
   const out: number[] = []
-  for (let t = 0; t <= upto + 1e-9; t += gap) {
+  // Counted out rather than walked along: a `seconds` small enough for the
+  // step to round to zero would otherwise be a loop that never ends and a
+  // list that never stops growing, and the budget cannot save a tab from a
+  // loop that is still in its first frame.
+  for (let i = 0; i < a.points; i++) {
+    const t = i * gap
+    if (t > upto + gap * 1e-6) break
     const value = readQuantity(a, t, stageAt)
     if (value === undefined) return []
     out.push(value)
