@@ -128,6 +128,53 @@ function delivered(total: number, chain: string): string[] {
   ]
 }
 
+/** Where the ducker starts working, as a linear amplitude: -30.46 dBFS. */
+const THRESHOLD = 0.03
+
+/**
+ * How long the bed takes to come back once the voice stops.
+ *
+ * 300 ms, which this was, is shorter than the pauses inside real speech: a
+ * measured clip holds 0.50 s of silence inside one sentence. With a 0.5 s gap the
+ * bed rose 11.9 dB and ducked again — it un-ducked completely and came back,
+ * which is what pumping is. At 800 ms the same gap gives 6.2 dB.
+ *
+ * ponytail: a hold before the release would keep the duck flat through a short
+ * gap and still recover quickly after the last word, which is what a dialogue
+ * ducker does. `sidechaincompress` has no hold, so that needs a gate driving a
+ * volume expression instead. Worth it only if 800 ms still pumps on real speech.
+ */
+const RELEASE = 800
+
+/**
+ * How far a normalised key sits above the threshold, in dB, fitted to measurement.
+ *
+ * Arithmetic from the levels alone under-predicts, because the compressor follows
+ * peaks while this is fitted against RMS. Measured reduction for a key normalised
+ * to -15.2 dBFS: 5.4 dB at ratio 1.5, 10.9 at 2.86, 14.2 at 6, 16.2 at 20. The
+ * value below reproduces those within 0.3 dB.
+ */
+const HEADROOM_DB = 16.8
+
+/**
+ * `duck` is how much of the bed is left while the voice is talking — 0.35 means
+ * it drops to about a third — which is what the name has always implied and what
+ * it now does. It used to be handed to `sidechaincompress` as its ratio, and a
+ * ratio is not an amount: the reduction it produced depended on how loud the clip
+ * happened to be, so the same project ducked by 7 dB under one voice and 18 dB
+ * under another.
+ *
+ * With the key normalised, reduction is `HEADROOM_DB * (1 - 1/ratio)`, so the
+ * ratio for a wanted reduction is the inverse of that. Past the headroom the
+ * ratio is held at 20, the most the filter usefully takes.
+ */
+export function duckRatio(duck: number): string {
+  const reductionDb = -20 * Math.log10(Math.min(1, Math.max(0.001, duck)))
+  if (reductionDb <= 0) return '1.00'
+  const ratio = 1 / (1 - Math.min(0.95, reductionDb / HEADROOM_DB))
+  return Math.min(20, Math.max(1, ratio)).toFixed(2)
+}
+
 export function audioGraph(
   timeline: Timeline,
   music?: { input: number; volume: number; duck: number; copies?: number; overlap?: number },
@@ -176,9 +223,7 @@ export function audioGraph(
   // atrim bounds the looped bed inside the graph, rather than leaving it to the
   // output `-t` alone, so the fade-out has a known end to sit against.
   const bed = `${src.label}volume=${music.volume},${FORMAT},atrim=0:${timeline.total}`
-  // While the voice is louder than the threshold, the music is pressed down by
-  // about `duck` (ratio ≈ 1/duck); it comes back over `release` ms.
-  const ratio = Math.min(20, Math.max(1, 1 / Math.max(music.duck, 0.05))).toFixed(2)
+  const ratio = duckRatio(music.duck)
   return {
     filter: [
       ...parts,
@@ -187,9 +232,14 @@ export function audioGraph(
       `[vo]asplit=2[vmix][vkey]`,
       // sidechaincompress ends when its shortest input ends, and the key is the
       // voice: unpadded, the bed would die at the last spoken word.
-      `[vkey]apad[vkeyed]`,
+      // The key is normalised before it drives anything. Un-normalised, the
+      // reduction follows the clip's own level rather than `duck`: measured, a
+      // key at -25 dBFS gave 5.6 dB of ducking where one at -44 dBFS gave 0.5 dB,
+      // in the same project. The key is never heard, so loudnorm's artefacts
+      // here cost nothing and only its level accuracy matters.
+      `[vkey]apad,${NORMALISE}[vkeyed]`,
       `${bed}[bed]`,
-      `[bed][vkeyed]sidechaincompress=threshold=0.03:ratio=${ratio}:attack=20:release=300[ducked]`,
+      `[bed][vkeyed]sidechaincompress=threshold=${THRESHOLD}:ratio=${ratio}:attack=20:release=${RELEASE}[ducked]`,
       ...delivered(
         timeline.total,
         `[vmix][ducked]amix=inputs=2:normalize=0:duration=longest,` +

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { beforeAll, describe, expect, test } from 'vitest'
 import type { Timeline } from '@/core/project/timeline'
 import { hasCommand } from './media'
-import { audioGraph } from './audio'
+import { audioGraph, duckRatio } from './audio'
 
 const timeline = (...scenes: { start: number; length: number; clip?: string }[]): Timeline => ({
   scenes: scenes.map((s, i) => ({
@@ -77,7 +77,7 @@ describe('audioGraph', () => {
 
   test('the sidechain key is padded, so the bed survives the last spoken word', () => {
     const { filter } = audioGraph(VOICED, { input: 2, volume: 0.3, duck: 0.35 })
-    expect(filter).toContain('[vkey]apad[vkeyed]')
+    expect(filter).toContain('[vkey]apad,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[vkeyed]')
     expect(filter).toContain('[bed][vkeyed]sidechaincompress=')
   })
 
@@ -167,6 +167,26 @@ describe('audioGraph', () => {
     expect(filter).toContain('[2:a]volume=0.3,')
   })
 
+  test('duck is an amount of ducking, turned into a ratio', () => {
+    // 0.35 means the bed drops to about a third: -20*log10(0.35) = 9.1 dB.
+    expect(duckRatio(1)).toBe('1.00')
+    expect(duckRatio(0.5)).toBe('1.56')
+    expect(duckRatio(0.35)).toBe('2.19')
+    // Past the headroom a normalised key gives, the ratio is held at the most
+    // the filter usefully takes.
+    expect(duckRatio(0.1)).toBe('20.00')
+    expect(duckRatio(0)).toBe('20.00')
+  })
+
+  test('the key is normalised before it drives the ducker', () => {
+    // Un-normalised, the reduction follows the clip's own level instead of duck.
+    const { filter } = audioGraph(VOICED, { input: 2, volume: 0.3, duck: 0.35 })
+    expect(filter).toContain('[vkey]apad,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[vkeyed]')
+    expect(filter).toContain('ratio=2.19')
+    // 300 ms is shorter than the pauses inside real speech.
+    expect(filter).toContain('attack=20:release=800')
+  })
+
   test('a voice-only soundtrack is not faded: it has no bed to shape', () => {
     expect(audioGraph(VOICED).filter).not.toContain('afade')
   })
@@ -201,10 +221,12 @@ describe('audioGraph', () => {
     expect(filter).toContain('adelay=1000:all=1[v1]')
   })
 
-  test('duck is turned into a compressor ratio, clamped', () => {
+  test('duck reaches the filter as the ratio its amount needs, clamped', () => {
     const ratio = (duck: number) =>
       /ratio=([\d.]+)/.exec(audioGraph(VOICED, { input: 2, volume: 1, duck })!.filter)![1]
-    expect(ratio(0.5)).toBe('2.00')
+    // Was 1/duck, which is a ratio and not an amount: 0.5 gave '2.00' and with it
+    // whatever reduction the clip's own level happened to produce.
+    expect(ratio(0.5)).toBe('1.56')
     expect(ratio(0.01)).toBe('20.00')
     expect(ratio(2)).toBe('1.00')
   })
@@ -685,6 +707,95 @@ describe('audioGraph, run through ffmpeg', () => {
     // of an unchanged project a different file.
     expect(render('one.wav').equals(render('two.wav'))).toBe(true)
   }, 120_000)
+
+  test('a very quiet clip still ducks the bed by the amount asked for', (ctx) => {
+    if (!ready) return ctx.skip()
+    // The old failure mode exactly: with an un-normalised key, a clip this quiet
+    // sat below the threshold and ducked the bed by about half a dB. duck 0.35
+    // asks for 9.1 dB.
+    //
+    // The clip is deliberately far quieter than the bed, because [aout] carries
+    // the voice too — at a normal level the voice dominates the speech window and
+    // the bed cannot be measured through the delivered mix at all.
+    const dir = mkdtempSync(join(tmpdir(), 'formercial-audio-'))
+    const clip = join(dir, 'k.wav')
+    const bed = join(dir, 'bed.wav')
+    const out = join(dir, 'out.wav')
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=300:duration=6:sample_rate=48000',
+      '-af',
+      "volume=0.02,volume='if(lt(mod(t,2),1),1,0)':eval=frame",
+      '-ac',
+      '2',
+      clip,
+    ])
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'anoisesrc=color=pink:amplitude=0.3:seed=2:duration=6:sample_rate=48000',
+      '-ac',
+      '2',
+      bed,
+    ])
+
+    const { filter } = audioGraph(timeline({ start: 0, length: 6, clip: 'k.wav' }), {
+      input: 2,
+      volume: 1,
+      duck: 0.35,
+    })
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=black:s=64x64:d=6',
+      '-i',
+      clip,
+      '-i',
+      bed,
+      '-filter_complex',
+      filter,
+      '-map',
+      '[aout]',
+      '-t',
+      '6',
+      out,
+    ])
+
+    const rms = (from: number, to: number) => {
+      const stats = spawnSync(
+        'ffmpeg',
+        [
+          '-hide_banner',
+          '-nostats',
+          '-i',
+          out,
+          '-af',
+          `atrim=${from}:${to},astats=measure_perchannel=none`,
+          '-f',
+          'null',
+          '-',
+        ],
+        { encoding: 'utf8' },
+      ).stderr
+      return Number(/RMS level dB:\s*(-?[\d.]+)/.exec(stats)?.[1])
+    }
+    // Key on over 2-3, off over 3-4; the gap window avoids the 800 ms recovery.
+    const reduction = rms(3.75, 3.95) - rms(2.4, 2.9)
+    expect(reduction).toBeGreaterThan(5)
+  }, 180_000)
 
   test('the soundtrack runs the full length of the picture, without music', (ctx) => {
     if (!ready) return ctx.skip()
