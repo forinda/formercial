@@ -9,7 +9,7 @@ import { InertiaAdapter, h, inertiaErrorHandler, inertiaNotFound } from '@forind
 import { THEME_SCRIPT } from '@/core/theme-script'
 import { McpAdapter } from '@forinda/kickjs-mcp'
 import express from 'express'
-import { FormercialSettings } from './core/settings'
+import { FormercialEnv } from './config/settings'
 import { LOCAL_HOST, localOnly } from './middleware/local-only'
 import { projectPageCsp } from './middleware/project-page-csp'
 import { withDomainErrors } from './modules/projects/http/domain-errors'
@@ -23,7 +23,7 @@ export const app = await bootstrap({
   modules,
   runtime: expressRuntime(),
   // Checked at startup, and listed in .env.example by `kick env example`.
-  settings: [FormercialSettings],
+  settings: [FormercialEnv],
   middlewares: [
     // No accounts: answer only this machine (see the middleware).
     localOnly(),
