@@ -13,8 +13,11 @@ import { describe, expect, test } from 'vitest'
 const ROOT = resolve(import.meta.dirname, '../../..')
 // `import type` is left out on purpose: a type is gone once the code is built,
 // which is how a workspace can name a History it never carries.
+// The lookbehind earns its keep: without it `from` inside a string matches, so
+// `Pick<PlotSpec, 'from' | 'quantity'>` reads as an import of a package named
+// " | " and the walk reports a dependency that does not exist.
 const IMPORT =
-  /(?:^|\n)\s*(?:import|export)\s+(?!type\s)[\s\S]*?from\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)/g
+  /(?:^|\n)\s*(?:import|export)\s+(?!type\s)[\s\S]*?(?<!['"\w.])from\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)/g
 
 /** The file a specifier names, if it is one of ours. */
 function fileOf(spec: string, from: string): string | undefined {
