@@ -1,3 +1,7 @@
+---
+title: "Architecture"
+description: "How Formercial is put together: a KickJS app and a kick CLI plugin over framework-free modules that the server and the command line share."
+---
 # Architecture
 
 Formercial is a KickJS app (Express runtime, Inertia + React pages) plus a kick CLI plugin. Most of the logic sits in framework-free modules that the server and the CLI share.

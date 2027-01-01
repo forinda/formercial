@@ -1,3 +1,6 @@
+---
+description: "Every block type and its fields: what each one draws, when it appears, and how it re-flows across the three formats."
+---
 # Blocks
 
 Every block has a `type` and an optional `at`: the number of seconds into the scene when it appears (default `0`). Each block fades and lifts in over 0.4 seconds from `at`.

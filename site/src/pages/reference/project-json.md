@@ -1,3 +1,6 @@
+---
+description: "The project.json schema: every field of a commercial, checked each time it loads, writable by hand or from a script."
+---
 # project.json
 
 Everything about a commercial lives in its folder's `project.json`. The editor writes it, and you can write it by hand or from a script. It's checked every time it loads, and an error names the field that's wrong. The schema is `ProjectSchema` in `src/core/project.ts`.

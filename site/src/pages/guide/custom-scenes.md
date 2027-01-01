@@ -1,3 +1,6 @@
+---
+description: "When blocks aren't enough: a scene from your own HTML, CSS and a draw(t) function that draws it frame by frame."
+---
 # Custom scenes
 
 When blocks aren't enough, a scene can be your own HTML, CSS and a script that draws it frame by frame. Press **+ Custom** in the scene list.

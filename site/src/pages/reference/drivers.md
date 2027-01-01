@@ -1,3 +1,6 @@
+---
+description: "How a render runs, where a generated voice comes from, and how a recording's words are timed: what ships, and how to register your own."
+---
 # Render drivers, voices and aligners
 
 How a render runs, where a generated voice comes from, and how a recording's words are timed are all pluggable. Formercial ships with:

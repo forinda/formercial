@@ -1,3 +1,6 @@
+---
+description: "The kick formercial commands make, voice, render and check commercials without the editor, which makes them easy to script."
+---
 # Command line
 
 The `kick formercial` commands make, voice and render commercials without opening the editor, which makes them easy to script. Run them from the repository with `pnpm kick formercial …`.

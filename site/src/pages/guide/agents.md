@@ -1,3 +1,6 @@
+---
+description: "Formercial is an MCP server, so an agent can start a commercial from a preset, edit it, voice it and render it through the editor's own checks."
+---
 # Agents (MCP)
 
 Formercial is an [MCP](https://modelcontextprotocol.io/) server, so an agent can start a commercial from a preset, edit it, voice it and render it. Tool calls run through the same checks as the editor.

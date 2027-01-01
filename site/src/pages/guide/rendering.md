@@ -1,3 +1,6 @@
+---
+description: "A render makes an MP4 and an .srt subtitle file for each format, from the editor or the command line, on your own machine."
+---
 # Rendering
 
 A render makes an MP4 and an `.srt` subtitle file for each format, under the project's `renders/` folder.

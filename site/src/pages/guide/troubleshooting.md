@@ -1,3 +1,6 @@
+---
+description: "Fixes for what Formercial reports: a driver missing something, a render that fails or times out, captions shown twice, and more."
+---
 # Troubleshooting
 
 ## `chromium-ffmpeg … missing: …`

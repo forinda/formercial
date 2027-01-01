@@ -1,3 +1,6 @@
+---
+description: "A stage3d block is a 3D scene written as data: things to place and a timeline of what they do, with no model files to find and no code to trust."
+---
 # 3D scenes
 
 A `stage3d` block is a 3D scene written as data: things to place, and a timeline of what they do. There are no model files to find and no code to trust, so it's easy to reword, and easy for an [agent](/guide/agents) to write. It suits explainers, stories and stylised product shots.

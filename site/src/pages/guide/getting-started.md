@@ -1,3 +1,6 @@
+---
+description: "Formercial runs on your own machine: a small web app for editing and a command line for scripting and rendering, with no accounts to set up."
+---
 # Getting started
 
 Formercial runs on your own machine: a small web app for editing, and a command line for scripting and rendering. There are no accounts and no cloud services to set up.

@@ -1,3 +1,6 @@
+---
+description: "Research on how adults learn, turned into a repeatable plan for a lesson in Formercial. It suits doodles best, but works with any scene."
+---
 # Making teaching videos
 
 A good teaching video changes what someone can do afterwards. This guide turns research on how adults learn into a repeatable plan for a lesson in Formercial. It suits doodles best, but it works with any kind of scene.
