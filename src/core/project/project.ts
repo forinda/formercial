@@ -345,6 +345,56 @@ const BUILT_IN_ACTORS = z.discriminatedUnion('kind', [
    * makes it safe here: a frame of it depends on nothing but its own time, so
    * it can be drawn in any order, which a simulation could not promise.
    */
+  /**
+   * A graph laid out on the ground: services, a cluster, a pipeline, a state
+   * machine, a dependency tree.
+   *
+   * The layout is the point. Hand-placing a dozen nodes is an afternoon, and
+   * the afternoon starts again the moment one is added, so what is authored
+   * here is `{ nodes, edges }` and the placement is worked out. It is worked
+   * out once, when the scene is built, by a run of fixed length from a fixed
+   * start — the same graph lands in the same places on every machine and in
+   * every frame, which is what the drawing order demands.
+   */
+  z.strictObject({
+    ...actorBase,
+    kind: z.literal('graph'),
+    nodes: z
+      .array(
+        z.strictObject({
+          id: z.string().min(1).max(64),
+          /** Written under the node; left out, the id is used. */
+          label: z.string().max(80).optional(),
+          /** Pinned here, in world units on the ground, instead of laid out. */
+          at: z.tuple([z.number(), z.number()]).optional(),
+          size: positive.max(10).default(0.5),
+          color: hex.optional(),
+        }),
+      )
+      .min(2)
+      .max(60),
+    edges: z
+      .array(
+        z.strictObject({
+          from: z.string().min(1),
+          to: z.string().min(1),
+          /** Traffic runs along it, the way a `flow` does. */
+          carry: z.boolean().default(false),
+        }),
+      )
+      .max(200),
+    /** How far apart the layout spreads the nodes. */
+    spread: positive.max(100).default(6),
+    /** The nodes, where a node does not name its own colour. */
+    node: hex.default('#7fd1b9'),
+    edge: hex.default('#45607a'),
+    /** What runs along a carrying edge, and how fast. */
+    traffic: hex.default('#e8eef6'),
+    speed: z.number().min(-50).max(50).default(1.4),
+    step: positive.max(50).default(1.2),
+    /** How hard a node flashes as traffic reaches it: 0 leaves them steady. */
+    pulse: z.number().min(0).max(3).default(1),
+  }),
   z.strictObject({
     ...actorBase,
     kind: z.literal('flow'),
@@ -1166,6 +1216,8 @@ function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
   if (a.kind === 'road') return Math.max(2_000, Math.ceil(a.length / 4) * 24)
   // A tube around the path, plus the same again when it runs inside a pipe.
   if (a.kind === 'flow') return a.path.length * (a.pipe ? 2_400 : 1_200)
+  // Nodes are spheres and edges are tubes, and the layout runs once over both.
+  if (a.kind === 'graph') return a.nodes.length * 900 + a.edges.length * 1_400
   if (a.kind === 'person') return 10_000
   if (a.kind === 'building') return 5_000 + (a.label ? LABEL_COST : 0)
   if (a.kind === 'car') return 5_000

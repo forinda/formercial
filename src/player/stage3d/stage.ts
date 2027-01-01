@@ -13,6 +13,8 @@ import { LATHE_MAX_SAMPLES } from '@/core/project/project'
 import type { BlockCtx } from '../blocks'
 import { type Built, actorBuilder, registerActorBuilder } from './actors'
 import { buildFlow } from './flow'
+import { buildGraph } from './graph'
+import { textTexture as texture } from './text'
 import { isDecoderUrl, modelMayLoad } from './model-url'
 import { CLIPS, makePerson } from './person'
 import {
@@ -245,17 +247,6 @@ const box = (
   y = 0,
   z = 0,
 ) => mesh(p, new THREE.BoxGeometry(w, h, d), m, x, y, z)
-
-function texture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
-  const canvas = document.createElement('canvas')
-  canvas.width = w
-  canvas.height = h
-  draw(canvas.getContext('2d')!)
-  const t = new THREE.CanvasTexture(canvas)
-  t.colorSpace = THREE.SRGBColorSpace
-  t.anisotropy = 8
-  return t
-}
 
 /** A box with rounded corners: car bodies and doors. */
 function rounded(w: number, h: number, d: number, r: number) {
@@ -590,6 +581,7 @@ forKind('disc', (a) => {
 forKind('lathe', (a, ctx) => buildLathe(a, ctx.theme.fonts.display, ctx.theme.fonts.body))
 forKind('road', (a) => buildRoad(a))
 forKind('flow', (a) => buildFlow(a))
+forKind('graph', (a, ctx) => buildGraph(a, ctx.theme.fonts.body, ctx.theme.colors.fg))
 forKind('building', (a, ctx) => buildBuilding(a, ctx.theme.fonts.display))
 forKind('car', (a) => buildCar(a.color))
 forKind('person', (a) => buildPerson(a))

@@ -56,6 +56,7 @@ Write `"camera": "continue"` and the scene starts with the camera exactly where 
 | `building` | A building with columns and a door. Its origin is on the ground at the door | `label`, `color`, `roof` |
 | `road`, `tree`, `lamp` | Scenery | `road` has `length` and `width` |
 | `flow` | Something moving along a path: traffic, requests, water, current | `path`, `radius`, `speed`, `pattern`, `step`, `color`, `pipe`, `closed` |
+| `graph` | A graph laid out on the ground: services, a pipeline, a state machine | `nodes`, `edges`, `spread`, `node`, `edge`, `traffic`, `speed`, `step`, `pulse` |
 | `model` | A `.glb` file in the project's `media/` folder | `path` |
 
 A surface is `color`, `rough`, `metal`, `coat` for a glossy top coat, and `glow`. Every actor also has an `id`, `position`, `rotate`, `tilt` and `roll` in degrees, `scale` and `hidden`.
@@ -145,6 +146,34 @@ Nothing in a flow actually moves — the tube stays put and the pattern on it is
 `back` and `spring` overshoot and come back, which is what makes an arrival read as having weight behind it rather than sliding into place. `drop` is a fall: distance goes with the square of the time.
 
 A person's clips are `walk`, `stand` and `dance`. A walk's speed matches the move, so the feet keep pace with the ground. A clip with `seconds` stops when they're up, and one without keeps playing. A model's clips are whatever its file holds, and if you ask for one it doesn't have, the error lists the ones it does.
+
+### A graph that lays itself out
+
+Services, a cluster, a pipeline, a state machine, a dependency tree. You write what is connected to what; where each node goes is worked out:
+
+```json
+{
+  "kind": "graph",
+  "id": "stack",
+  "spread": 7,
+  "speed": 2.2,
+  "nodes": [
+    { "id": "web", "size": 0.7 },
+    { "id": "api", "size": 0.8 },
+    { "id": "db", "size": 0.9, "color": "#8fd694", "label": "Postgres" }
+  ],
+  "edges": [
+    { "from": "web", "to": "api", "carry": true },
+    { "from": "api", "to": "db", "carry": true }
+  ]
+}
+```
+
+Each node is a sphere with its name lying on the ground beside it — `label` if it has one, otherwise its `id`. An edge with `"carry": true` has traffic running along it, the same dashes a `flow` uses, and each node flashes as a packet lands; `pulse: 0` leaves them steady.
+
+The layout is a spring run of fixed length from a fixed start, so the same graph lands in the same places on every machine and in every frame. It happens once, when the scene is built, never per frame. Give a node `"at": [x, z]` to pin it where you want it and let the rest arrange themselves around it — if nothing is pinned the graph is centred on the actor's own position, so moving the actor moves the graph.
+
+Hand-placing a dozen nodes takes an afternoon, and the afternoon starts again the moment someone adds a service. This is the part of the block worth having.
 
 ### A race
 
