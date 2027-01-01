@@ -1,3 +1,4 @@
+import pages from 'virtual:theme-docs/pages'
 import type { ThemeConfig } from '@clarusjs/theme-docs/nav.ts'
 
 /**
@@ -10,6 +11,9 @@ export const config: ThemeConfig = {
   siteUrl: 'https://forinda.github.io/formercial',
   search: true,
   editLink: 'https://github.com/forinda/formercial/edit/main/site/src/pages/:file',
+  // Both "Edit this page" and "Last updated" are looked up in `pages`, so
+  // without it the theme shows neither. themeDocs() serves it.
+  pages,
   footer: 'Apache 2.0. Copyright 2026 Felix Orinda and the Formercial contributors.',
   social: [{ label: 'GitHub', href: 'https://github.com/forinda/formercial', icon: 'github' }],
   sections: [

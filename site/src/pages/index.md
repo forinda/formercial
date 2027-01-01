@@ -13,6 +13,8 @@ machine, in plain files.
 
 ## See what it can do
 
+<span id="intro"></span>
+
 <video controls preload="metadata" playsinline poster="/formercial/formercial-intro.jpg" src="/formercial/formercial-intro.mp4" style="width: 100%; border-radius: 8px" aria-label="A 100-second introduction to Formercial, with captions, made with Formercial"></video>
 
 A 100-second tour, made with Formercial itself.

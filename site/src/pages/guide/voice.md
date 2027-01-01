@@ -55,5 +55,7 @@ A microphone reports no word times, so a recording cannot say when each word was
 
 - **Where the speech is.** The same silence measurement that trims the ends also finds every pause in the middle, and the words are spread across the speech rather than across the whole clip. Nothing is lit while nobody is speaking. Within a run of speech the timing is still proportional to each word's length, so it is close rather than exact.
 - **An aligner**, if one is installed: word times measured from the audio itself. Optional, and set up in [Rendering](/guide/rendering#an-aligner-for-exact-word-times).
+  It is picked up by `kick formercial render` and `kick formercial voice`; the editor's own **Generate voice** and **Render** do not run one yet, so
+  measured times appear on a recording after a run from the command line.
 
 Either way the caption shows your script, never what a recogniser thought it heard.

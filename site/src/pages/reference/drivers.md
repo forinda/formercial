@@ -203,4 +203,16 @@ export const ears = defineAligner({
 })
 ```
 
-Alignment runs once, beside making the spoken clips, and is kept in `voice/.made.json` under a stamp of the recording and the line. It is not re-run on every read, so an aligner may be slow; re-record the take and the old times go with it.
+**Which one runs.** The first aligner that can run here, and the built-in
+`faster-whisper` is always first in the list. Yours runs when that one
+cannot — when its Python environment is missing — so registering an aligner
+on a machine that already has `faster-whisper` working does not put yours in
+front of it. `kick formercial doctor` lists them in the order they are tried.
+
+Alignment runs once, beside making the spoken clips, and is kept in
+`voice/.made.json` under a stamp of the recording and the line. It is not
+re-run on every read, so an aligner may be slow. The stamp is the
+recording's size and the line's text, which catches a changed line and very
+nearly every re-recording: a new take that happens to be the same number of
+bytes as the one it replaced, of the same line, keeps the old times. Delete
+`voice/.made.json` to measure everything again.
