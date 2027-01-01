@@ -95,6 +95,39 @@ describe('voiceProject', { timeout: 20_000 }, () => {
     expect(clips.a?.seconds).toBeCloseTo(2, 1)
   })
 
+  test('a new take of the same line is aligned again, even at the same size', async () => {
+    // The stamp used to be the recording's size and its line, so a take that
+    // replaced another of the same length kept the first take's word times.
+    const ws = await setup(project([scene('a', 'Hello there', { voice: 'recording' })]))
+    const tmp = `${process.env.TMPDIR ?? '/tmp'}/formercial-rec-retake-${process.pid}.webm`
+    silence(tmp, 2)
+    const { readFileSync } = await import('node:fs')
+    await ws.putFile('demo', 'voice/a.rec.webm', readFileSync(tmp))
+    const { provider } = fake()
+    const aligner = {
+      name: 'fake',
+      check: async () => ({ ok: true, missing: [] }),
+      align: async () => [
+        { text: 'Hello', start: 0.1, end: 0.2 },
+        { text: 'there', start: 0.3, end: 0.4 },
+      ],
+    }
+    await voiceProject(ws, 'demo', provider, { aligner })
+    const p0 = parseProject(
+      JSON.parse(new TextDecoder().decode((await ws.getFile('demo', 'project.json'))!)),
+    )
+    const measured = (await clipLengths(ws, 'demo', p0)).a?.words
+    expect(measured?.[0]).toMatchObject({ text: 'Hello', start: 0.1 })
+
+    // Another take: the same line, the same number of bytes, different audio.
+    const bytes = Uint8Array.from(readFileSync(tmp))
+    bytes[bytes.length - 1] ^= 0xff
+    await ws.putFile('demo', 'voice/a.rec.webm', bytes)
+    const after = (await clipLengths(ws, 'demo', p0)).a?.words
+    expect(after).toBeDefined()
+    expect(after).not.toEqual(measured)
+  })
+
   test("a recording's dead air is left out of its scene's length", async () => {
     const ws = await setup(project([scene('a', 'Hello', { voice: 'recording' })]))
     const tmp = `${process.env.TMPDIR ?? '/tmp'}/formercial-rec-trim-${process.pid}.wav`

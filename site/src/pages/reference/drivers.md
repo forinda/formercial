@@ -211,8 +211,8 @@ front of it. `kick formercial doctor` lists them in the order they are tried.
 
 Alignment runs once, beside making the spoken clips, and is kept in
 `voice/.made.json` under a stamp of the recording and the line. It is not
-re-run on every read, so an aligner may be slow. The stamp is the
-recording's size and the line's text, which catches a changed line and very
-nearly every re-recording: a new take that happens to be the same number of
-bytes as the one it replaced, of the same line, keeps the old times. Delete
-`voice/.made.json` to measure everything again.
+re-run on every read, so an aligner may be slow. The stamp is a digest of the
+recording's own bytes and the line's text, so any new take is measured again —
+including one that happens to be the same number of bytes as the take it
+replaced — while a project that is copied or cloned keeps the times it already
+has, because its audio came with it.
