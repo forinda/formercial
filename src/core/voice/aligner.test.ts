@@ -1,0 +1,105 @@
+import { describe, expect, test } from 'vitest'
+import type { Word } from '@/core/project/timeline'
+import { shiftInto, timesFromHeard } from './aligner'
+
+const heard = (...pairs: [string, number, number][]): Word[] =>
+  pairs.map(([text, start, end]) => ({ text, start, end }))
+
+describe('timing the script from what was heard', () => {
+  test('a clean match gives every word the time it was said', () => {
+    const words = timesFromHeard(
+      ['the', 'quick', 'brown', 'fox'],
+      heard(['The', 0, 0.3], ['quick', 0.3, 0.5], ['brown', 0.5, 0.8], ['fox', 0.8, 1]),
+    )!
+    expect(words.map((w) => [w.text, w.start])).toEqual([
+      ['the', 0],
+      ['quick', 0.3],
+      ['brown', 0.5],
+      ['fox', 0.8],
+    ])
+  })
+
+  test('punctuation and case are not a mismatch', () => {
+    const words = timesFromHeard(
+      ['Hello,', 'world!'],
+      heard([' hello', 0, 0.4], [' World.', 0.4, 0.9]),
+    )!
+    // The script's spelling is kept: it is what the caption shows, and a
+    // recogniser's guess at a word is not something to put on screen.
+    expect(words.map((w) => w.text)).toEqual(['Hello,', 'world!'])
+    expect(words[1].start).toBe(0.4)
+  })
+
+  test('a word the recogniser missed is placed between the two it found', () => {
+    const words = timesFromHeard(
+      ['one', 'two', 'three', 'four'],
+      heard(['one', 0, 1], ['four', 3, 4]),
+    )
+    // Only two of four matched, which is under the floor: see below. Given
+    // more to go on it interpolates instead.
+    expect(words).toBeUndefined()
+    const better = timesFromHeard(
+      ['one', 'two', 'three', 'four', 'five'],
+      heard(['one', 0, 1], ['three', 2, 2.5], ['four', 3, 3.5], ['five', 4, 5]),
+    )!
+    expect(better[1].text).toBe('two')
+    expect(better[1].start).toBeGreaterThanOrEqual(1)
+    expect(better[1].end).toBeLessThanOrEqual(2)
+  })
+
+  test('a recording of something else is refused rather than timed', () => {
+    // Its times would be worse than not aligning at all, and the caller falls
+    // back to placing the words by where the speech is.
+    expect(
+      timesFromHeard(
+        ['the', 'quick', 'brown', 'fox', 'jumps'],
+        heard(['completely', 0, 1], ['different', 1, 2], ['words', 2, 3]),
+      ),
+    ).toBeUndefined()
+  })
+
+  test('an empty script is no words, not a failure', () => {
+    expect(timesFromHeard([], heard(['anything', 0, 1]))).toEqual([])
+  })
+
+  test('words come back in order and never go backwards', () => {
+    const words = timesFromHeard(
+      ['a', 'b', 'c', 'd', 'e', 'f'],
+      heard(['a', 0, 0.2], ['c', 0.6, 0.8], ['f', 1.8, 2]),
+    )!
+    for (let i = 1; i < words.length; i++)
+      expect([i, words[i].start >= words[i - 1].start - 1e-6]).toEqual([i, true])
+  })
+
+  test('a word given no length is given one', () => {
+    // faster-whisper reported "First" as 0.62 to 0.62, with the next word also
+    // starting at 0.62. A caption lights a word for the span between its two
+    // times, so that word never lights at all.
+    const words = timesFromHeard(
+      ['first', 'half', 'of', 'it'],
+      heard(['First', 0.62, 0.62], ['half', 0.62, 0.72], ['of', 0.72, 0.9], ['it', 0.9, 1.1]),
+    )!
+    expect(words[0].end - words[0].start).toBeGreaterThanOrEqual(0.079)
+    // It takes the room before it, since the word after starts where it did.
+    expect(words[0].end).toBeCloseTo(0.62, 3)
+    expect(words[1].start).toBeCloseTo(0.62, 3)
+  })
+})
+
+describe('putting the times where the timeline counts from', () => {
+  test('the trim comes off the front', () => {
+    // The aligner timed the file; the timeline counts a recording from where
+    // its speech begins, which is what the trim took off.
+    const words = shiftInto(heard(['one', 0.62, 0.9], ['two', 0.9, 1.4]), 0.28, 6.5)
+    expect(words[0].start).toBeCloseTo(0.34, 3)
+    expect(words[1].end).toBeCloseTo(1.12, 3)
+  })
+
+  test('nothing lands outside the clip', () => {
+    const words = shiftInto(heard(['early', 0.1, 0.2], ['late', 9, 12]), 0.5, 5)
+    for (const w of words) {
+      expect([w.text, w.start >= 0 && w.start <= 5]).toEqual([w.text, true])
+      expect([w.text, w.end >= 0 && w.end <= 5]).toEqual([w.text, true])
+    }
+  })
+})
