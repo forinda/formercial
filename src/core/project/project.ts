@@ -356,6 +356,34 @@ const BUILT_IN_ACTORS = z.discriminatedUnion('kind', [
    * start — the same graph lands in the same places on every machine and in
    * every frame, which is what the drawing order demands.
    */
+  /**
+   * A logo from an SVG in the project, given thickness.
+   *
+   * The flat text layer already draws a logo well when it is on the screen;
+   * this is for when it has to be *in* the scene — standing on the set, lit by
+   * the same lights, turning with the camera, catching a reflection.
+   */
+  z.strictObject({
+    ...actorBase,
+    ...surface,
+    kind: z.literal('logo'),
+    /** An .svg file under the project's media/ folder. */
+    path: z
+      .string()
+      .regex(/^media\/[\w./-]+\.svg$/, 'a logo is an .svg under media/')
+      .refine((p) => !p.includes('..'), 'a logo path stays inside media/'),
+    /** How tall it stands, in world units; the width follows the artwork. */
+    height: positive.max(60).default(2),
+    /** How thick it is, as a fraction of its height. */
+    depth: z.number().min(0).max(2).default(0.12),
+    /** The rounded edge the light catches, as a fraction of the thickness. */
+    bevel: z.number().min(0).max(0.5).default(0.15),
+    /**
+     * Use the colours in the file. Off by default: a logo in a 3D scene is
+     * usually wanted in one material, and the file's own fills are flat.
+     */
+    original: z.boolean().default(false),
+  }),
   z.strictObject({
     ...actorBase,
     kind: z.literal('graph'),
@@ -1218,6 +1246,9 @@ function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
   if (a.kind === 'flow') return a.path.length * (a.pipe ? 2_400 : 1_200)
   // Nodes are spheres and edges are tubes, and the layout runs once over both.
   if (a.kind === 'graph') return a.nodes.length * 900 + a.edges.length * 1_400
+  // An extrusion is as heavy as the artwork is detailed, and the file is only
+  // read when the scene is built; count it as a model-sized thing.
+  if (a.kind === 'logo') return 20_000
   if (a.kind === 'person') return 10_000
   if (a.kind === 'building') return 5_000 + (a.label ? LABEL_COST : 0)
   if (a.kind === 'car') return 5_000

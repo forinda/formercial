@@ -14,6 +14,7 @@ import type { BlockCtx } from '../blocks'
 import { type Built, actorBuilder, registerActorBuilder } from './actors'
 import { buildFlow } from './flow'
 import { buildGraph } from './graph'
+import { buildLogo } from './logo'
 import { textTexture as texture } from './text'
 import { isDecoderUrl, modelMayLoad } from './model-url'
 import { CLIPS, makePerson } from './person'
@@ -588,6 +589,17 @@ forKind('person', (a) => buildPerson(a))
 forKind('tree', () => buildTree())
 forKind('lamp', () => buildLamp())
 forKind('model', (a, ctx) => buildModel(a, ctx))
+forKind('logo', async (a, ctx) => {
+  const file = await fetch(ctx.fileUrl(a.path))
+    .then(
+      (r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))),
+      () => Promise.reject(new Error('could not be read')),
+    )
+    .catch((e: Error) => {
+      throw new Error(`can't load ${a.path}: it ${e.message}`)
+    })
+  return buildLogo(file, a, surface(a))
+})
 
 function buildActor(a: Actor, ctx: BlockCtx): Built | Promise<Built> {
   const build = actorBuilder(a.kind)
