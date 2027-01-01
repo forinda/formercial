@@ -81,7 +81,7 @@ pnpm kick formercial doctor
 npx formercial doctor            # the published renderer
 ```
 
-Every render driver **and** every voice, with what each is missing and the command that installs it. ffmpeg, ffprobe, Chromium and edge-tts are not npm packages, so this is the thing to run first on a machine that has never rendered. From the published bin it exits non-zero when nothing can render, so a setup script can act on it.
+Every render driver, every voice, and any aligner, with what each is missing and the command that installs it. Aligners are listed apart, under `Aligners (optional)`, because a missing one stops nothing: a recording's words are placed from where its speech is instead. ffmpeg, ffprobe, Chromium and edge-tts are not npm packages, so this is the thing to run first on a machine that has never rendered. From the published bin it exits non-zero when nothing can render, so a setup script can act on it.
 
 A render runs the same check on its own driver before it reads the project, so a missing tool stops it at the start rather than at the first frame.
 

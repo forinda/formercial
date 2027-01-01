@@ -3,7 +3,7 @@
 Formercial is configured in three places:
 
 - **Environment variables** (or `.env`): where things are, and how the app runs.
-- **`src/formercial.config.ts`:** extra render drivers and voice providers.
+- **`src/formercial.config.ts`:** extra render drivers, voice providers and aligners.
 - **Each project's `project.json`:** everything about one commercial. See [project.json](./project-json).
 
 ## Environment variables
@@ -22,6 +22,8 @@ Put them in `.env` at the repository root (copy `.env.example`), or set them in 
 | `FORMERCIAL_DRIVER` | `chromium-ffmpeg` | Render driver unless a render asks for another. Set it to `chromium-nvenc` to use an NVIDIA GPU. |
 | `XDG_CONFIG_HOME` | `~/.config` | Moves the default trust file to `$XDG_CONFIG_HOME/formercial/trust.json`. |
 | `CHROME` | the newest Playwright headless shell | The Chromium (or Chrome) binary renders use. |
+| `FORMERCIAL_ALIGNER` | `~/.local/share/formercial-aligner/.venv/bin/python` | The Python that runs [faster-whisper](../guide/rendering#an-aligner-for-exact-word-times), for word-accurate captions on recordings. Optional: without it a recording's words are placed from where its speech is. |
+| `FORMERCIAL_ALIGNER_MODEL` | `base` | Which whisper model to load. The words themselves come from your script, so this only decides how well their times are found. |
 | `FORMERCIAL_RENDER` | unset | Set by `kick formercial render` on the server it starts: turns hot reload off. You don't normally set it yourself. |
 
 ### The app
@@ -52,7 +54,7 @@ With a bucket, the editor doesn't notice outside changes to `project.json`, and 
 
 ## src/formercial.config.ts
 
-Adds render drivers and voice providers next to the built-in ones (`chromium-ffmpeg` and `edge-tts`). The editor and the command line both read it.
+Adds render drivers, voice providers and aligners next to the built-in ones (`chromium-ffmpeg`, `edge-tts` and `faster-whisper`). The editor and the command line both read it. See [Render drivers, voices and aligners](./drivers) for what each one has to provide.
 
 ```ts
 import { defineConfig } from './core/render/registry'

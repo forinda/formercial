@@ -308,6 +308,31 @@ A label:
 | `group`                 | As for a line |
 | `mono`                  | `true` draws it in the theme's mono font with ligatures off, for code and commands learners must read exactly. Default `false`. |
 
+## gif
+
+An animated GIF, decoded and drawn frame by frame so it keeps time with the render rather than with the wall clock — the same `t` always draws the same frame, as every other block does.
+
+| Field | Default | |
+|---|---|---|
+| `path` | | A `.gif` under `media/`. Nothing outside it, and no `..`. |
+| `size` | `30` | Height, in the same units as the scene's text. |
+| `loop` | `true` | Play again from the start after the last frame; `false` holds the last frame. |
+| `speed` | `1` | `2` plays twice as fast, `0.5` at half speed. |
+| `label` | | Words under the picture. |
+| `at`, `out`, `only` | | As for any block. |
+
+## plugin
+
+Draws this block with one of the project's own plugins, for a thing no built-in block covers. See [Custom scenes](../guide/custom-scenes).
+
+| Field | |
+|---|---|
+| `use` | Which plugin draws it, by its namespaced id. |
+| `props` | Whatever that plugin reads. It is the plugin's job to check its own. |
+| `at`, `out`, `only` | As for any block. |
+
+A project that has no plugin with that id draws a dashed placeholder saying so, rather than failing the render, so a project opened without its plugin still previews.
+
 ## stage3d
 
 A 3D scene as data: actors, a timeline, a camera and a world. It fills the whole scene, behind any other blocks, and lasts until its last timeline entry ends. See [3D scenes](../guide/3d-scenes).
@@ -321,6 +346,7 @@ A 3D scene as data: actors, a timeline, a camera and a world. It fills the whole
 | `world.env` | path | built-in room | A `.hdr` or `.exr` in the project, used as the light around everything. Every light mode gets image-based lighting either way. |
 | `camera` | object or `"continue"` | isometric | `view`, `position`, `target`, `size`, `fov`, `tallZoom`. `"continue"` starts where the previous 3D scene's camera ended, for a match cut. |
 | `world` | object | day | `light`, `background`, `gradient`, `floor`, `exposure`, `shadowReach` |
+| `physics` | object | — | Actors that fall on each other, baked to a table before the render. `bodies` (1–120 actor ids), `seconds` (≤30), `gravity`, `bounce`, `friction`, `rate`. A baked body ignores the timeline. See [Things that fall on each other](../guide/3d-scenes#things-that-fall-on-each-other). |
 | `at` | number | `0` | Seconds into the scene that it appears and its timeline starts |
 
 ## end
