@@ -94,10 +94,19 @@ describe('PagesController', () => {
     expect(res.body.props.version).toMatch(/^[0-9a-f]{64}$/)
   })
 
-  it('GET /p/demo/render/9x16 renders Render', async () => {
+  it('GET /p/demo/render/9x16 serves the render page itself, not an app page', async () => {
+    // Plain HTML and not Inertia: the same page the headless renderer serves,
+    // from the same builder, so the font gate in it cannot drift between them.
     const res = await (await boot()).get('/p/demo/render/9x16').set(visit).expect(200)
-    expect(res.body.component).toBe('Render')
-    expect(res.body.props).toMatchObject({ slug: 'demo', format: '9:16', trusted: true })
+    expect(res.headers['content-type']).toContain('text/html')
+    expect(res.text).toContain('id="formercial-data"')
+    const data = JSON.parse(
+      /id="formercial-data">([\s\S]*?)<\/script>/.exec(res.text)![1]!.replace(/\\u003c/g, '<'),
+    )
+    expect(data).toMatchObject({ slug: 'demo', format: '9:16', trusted: true })
+    expect(data.project.name).toBe('Demo')
+    // And it carries no React: the page is a host element, its data and a module.
+    expect(res.text).not.toContain('inertia')
   })
 
   it('GET /p/nope is a 404 page', async () => {

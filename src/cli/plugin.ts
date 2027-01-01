@@ -12,11 +12,13 @@ import { FORMATS, slugFrom, starterProject, type Format } from '@/core/project/p
 import { createRegistry, driverReport, type FormercialConfig } from '@/core/render/registry'
 import { renderProject } from '@/core/render/render-project'
 import { MIN_TEXT_PX, smallText, type SmallText } from '@/core/project/doodle-layout'
-import { voiceProject } from '@/core/voice/voice-project'
+import { clipLengths, voiceProject } from '@/core/voice/voice-project'
 import { FormercialSettings, checkFps } from '@/core/settings'
 import { createTrust } from '@/core/storage/trust'
 import { fromPreset, presets, storePresetFonts } from '@/presets'
 import { openWorkspace } from '@/core/storage/open'
+import type { Workspace } from '@/core/storage/workspace'
+import { PLAYER_BUNDLE, servePage } from '@/render/serve'
 
 /** One line per doodle whose words are too small to read in a format. */
 export const smallTextLines = (found: SmallText[]) =>
@@ -49,6 +51,50 @@ const freePort = () =>
       s.close(() => ok(port))
     })
   })
+
+/**
+ * Serve the render page itself, without the app behind it.
+ *
+ * A render needs three things from a server: the page, the page's bundle, and
+ * the project's own files. `kick dev` provided those along with Inertia, React,
+ * SQLite, the editor, the arcade and everything else in the repo.
+ */
+async function startPage(
+  projectRoot: string,
+  root: string,
+  slug: string,
+  ws: Workspace,
+): Promise<{ origin: string; stop(): void }> {
+  const script = join(projectRoot, PLAYER_BUNDLE)
+  if (!existsSync(script)) {
+    // Same as the mcp command does for dist/index.js: build it rather than tell
+    // the user to. Stderr, so nothing lands in a progress line.
+    const built = spawnSync(
+      'pnpm',
+      ['exec', 'vite', 'build', '--config', 'vite.render.config.ts'],
+      {
+        cwd: projectRoot,
+        stdio: ['ignore', process.stderr, process.stderr],
+      },
+    )
+    if (built.status !== 0 || !existsSync(script))
+      throw new Error(`couldn't build the render page (${PLAYER_BUNDLE})`)
+  }
+  const { project } = await ws.read(slug)
+  const clips = Object.fromEntries(
+    Object.entries(await clipLengths(ws, slug, project)).flatMap(([id, c]) => (c ? [[id, c]] : [])),
+  )
+  const trusted = await createTrust({ workspace: root }).isTrusted(slug, project)
+  const served = await servePage(slug, {
+    script,
+    files: join(root, slug),
+    data: (format) =>
+      format in FORMATS
+        ? { slug, project, clips, format: format as Format, trusted, files: `/p/${slug}/file` }
+        : undefined,
+  })
+  return { origin: served.origin, stop: () => void served.stop() }
+}
 
 /** Start `kick dev` on a free port so a driver has a render page to open. */
 async function startApp(
@@ -203,7 +249,7 @@ export function formercialCliPlugin(config: FormercialConfig): KickCliPlugin {
             if (!canVoice) ctx.log('edge-tts not found: rendering with the clips already made')
             const app = opts.origin
               ? { origin: opts.origin, stop() {} }
-              : await startApp(ctx.projectRoot, root)
+              : await startPage(ctx.projectRoot, root, slug, ws)
             try {
               for (const format of formats) {
                 const out = await renderProject({

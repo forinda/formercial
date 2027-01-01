@@ -4,6 +4,7 @@ import { FORMATS, type Format } from '@/core/project/project'
 import type { Trust } from '@/core/storage/trust'
 import { summaryOf, type Workspace } from '@/core/storage/workspace'
 import { clipLengths } from '@/core/voice/voice-project'
+import type { Clip } from '@/core/project/timeline'
 import { canSandbox } from '@/core/tools/sandbox'
 import { CODE } from '@/fun/rooms'
 import { FunRooms } from '@/modules/fun/fun-rooms.service'
@@ -12,6 +13,11 @@ import { ToolJobs } from '@/modules/tools/tool-jobs.service'
 import { ProjectHistory } from '@/modules/projects/services/project-history.service'
 import { TRUST, WORKSPACE } from '@/modules/projects/tokens'
 import { presets } from '@/presets'
+import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { renderPage } from '@/render/html'
+import { PLAYER_BUNDLE } from '@/render/serve'
 
 const notFound = (message: string) => inertia('Error', { status: 404, message }, { status: 404 })
 
@@ -73,17 +79,48 @@ export class PagesController {
     return inertia('Editor', props, { meta: { title: props.project.name } })
   }
 
-  /** What render drivers open: the player alone, at the format's size. */
+  /**
+   * What render drivers open: the player alone, at the format's size.
+   *
+   * The same page the headless renderer serves, built by the same function —
+   * not an Inertia page. It was a React component for one ref and one effect,
+   * and the font gate inside it is exactly the kind of thing that drifts when
+   * there are two copies of it.
+   *
+   * In development the page script is the source module, which Vite transforms
+   * on the way out; in production it is the built bundle, served below.
+   */
   @Get('/p/:slug/render/:format')
   async render(ctx: RequestContext) {
     const format = String(ctx.params.format).replace('x', ':') as Format
     if (!(format in FORMATS)) return notFound(`No format "${ctx.params.format}".`)
     const props = await this.load(ctx.params.slug)
     if (!props) return notFound(`No project "${ctx.params.slug}".`)
-    return inertia(
-      'Render',
-      { ...props, format },
-      { meta: { title: `${props.project.name} ${format}` } },
+    const html = renderPage({
+      data: {
+        slug: props.slug,
+        project: props.project,
+        clips: props.clips as Record<string, Clip>,
+        format,
+        trusted: props.trusted,
+        files: `/api/v1/projects/${props.slug}/file`,
+      },
+      script: process.env.NODE_ENV === 'production' ? '/render/player.js' : '/src/render/page.ts',
+    })
+    return ctx.sendResponse(
+      new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } }),
+    )
+  }
+
+  /** The built page script, in production. Vite serves the source one in dev. */
+  @Get('/render/player.js')
+  async player(ctx: RequestContext) {
+    const file = join(process.cwd(), PLAYER_BUNDLE)
+    if (!existsSync(file)) return notFound('The render page has not been built.')
+    return ctx.sendResponse(
+      new Response(await readFile(file, 'utf8'), {
+        headers: { 'content-type': 'text/javascript; charset=utf-8' },
+      }),
     )
   }
 
