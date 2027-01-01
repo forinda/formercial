@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react'
 import { IconArrowBackUp, IconArrowForwardUp, IconChevronLeft } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
+import type { PartStanding } from '@/core/storage/trust'
 import { usePanelRef } from 'react-resizable-panels'
 import type { Project, Scene } from '@/core/project/project'
 import type { Clip } from '@/core/project/timeline'
@@ -58,6 +59,35 @@ export default function Editor(props: {
   const pluginIds = (project.plugins ?? []).map((p) => p.use)
   const [trustStale, setTrustStale] = useState('')
   const hasCode = hasCustom || pluginIds.length > 0
+  // What the trust decision would be about. Asked for whenever the project
+  // moves, because "trust this project" is not a question anyone can answer:
+  // which code, and what is new since last time, is.
+  const [standing, setStanding] = useState<{
+    version: string
+    parts: PartStanding[]
+    failed?: string
+  } | null>(null)
+  useEffect(() => {
+    if (!hasCode || trusted) return setStanding(null)
+    let live = true
+    // Cleared first: a list left over from the version before describes code
+    // the reader is no longer looking at, and the button must not be pressable
+    // against it.
+    setStanding(null)
+    api<{ version: string; parts: PartStanding[] }>(`/api/v1/projects/${props.slug}/trust`).then(
+      (said) => live && setStanding(said),
+      (err: Error) => live && setStanding({ version: '', parts: [], failed: err.message }),
+    )
+    return () => {
+      live = false
+    }
+  }, [props.slug, hasCode, trusted, version])
+  // Only a list of the very project the button would trust will do.
+  const describes = standing?.version === version && !standing?.failed
+  const parts = describes ? (standing?.parts ?? []) : []
+  // Untrusted, yet every piece of code reads as trusted: something the list
+  // does not name has moved. Say so rather than show a reassuring list.
+  const unexplained = parts.length > 0 && parts.every((part) => part.standing === 'trusted')
 
   // Ctrl+Z in a text field is that field's own undo; everywhere else it's the project's.
   useEffect(() => {
@@ -152,13 +182,39 @@ export default function Editor(props: {
                 </>
               )}
             </p>
+            {parts.length > 0 && (
+              <ul className="flex w-full flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                {parts.map((part) => (
+                  <li key={`${part.kind}:${part.id}`}>
+                    <strong className="font-medium text-foreground">{part.id}</strong>{' '}
+                    {part.kind === 'plugin' ? 'plugin' : 'scene'}, {part.lines} lines
+                    {part.standing === 'new'
+                      ? ' — new'
+                      : part.standing === 'changed'
+                        ? ' — changed since you last trusted it'
+                        : ' — unchanged'}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {standing?.failed && (
+              <p className="w-full text-xs text-destructive">
+                Couldn&rsquo;t read what this would trust: {standing.failed}
+              </p>
+            )}
+            {unexplained && (
+              <p className="w-full text-xs text-destructive">
+                Something else this project carries has changed since you last trusted it.
+              </p>
+            )}
             <Button
               size="sm"
-              // Only from a settled project. Trust is recorded against what is on
-              // disk when the request lands, so pressing this mid-save, after an
-              // error, or once the project has moved on could authorise something
-              // other than the code this banner was describing.
-              disabled={status !== 'saved'}
+              // Only from a settled project, and only with the list of what is
+              // being trusted in front of the reader. Trust is recorded against
+              // what is on disk when the request lands, so pressing this
+              // mid-save, after an error, or once the project has moved on could
+              // authorise something other than the code this banner described.
+              disabled={status !== 'saved' || !describes}
               onClick={async () => {
                 setTrustStale('')
                 try {
@@ -184,7 +240,11 @@ export default function Editor(props: {
                 await session.refresh()
               }}
             >
-              {status === 'saved' ? 'Trust and run them' : 'Reload before trusting'}
+              {status !== 'saved'
+                ? 'Reload before trusting'
+                : describes
+                  ? 'Trust and run them'
+                  : 'Reading what this would trust…'}
             </Button>
             {trustStale && <p className="w-full text-xs text-destructive">{trustStale}</p>}
           </div>

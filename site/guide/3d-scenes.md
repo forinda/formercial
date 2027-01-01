@@ -65,6 +65,7 @@ Write `"camera": "continue"` and the scene starts with the camera exactly where 
 | `angle` | The angle at one actor between two others, as an arc in degrees | `at`, `from`, `to`, `radius`, `color`, `width`, `label` |
 | `axes` | The axes, the ground grid and a tick per unit | `size`, `grid`, `ticks`, `color` |
 | `plot` | A graph of an actor's motion, drawn as it happens | `from`, `quantity`, `size`, `seconds`, `top`, `points`, `color`, `label` |
+| `particles` | Smoke, sparks, dust, rain, a burst | `count`, `life`, `speed`, `spread`, `direction`, `gravity`, `spawn`, `size`, `growTo`, `color`, `fade`, `glow`, `burst`, `seed` |
 
 A surface is `color`, `rough`, `metal`, `coat` for a glossy top coat, and `glow`. Every actor also has an `id`, `position`, `rotate`, `tilt` and `roll` in degrees, `scale` and `hidden`.
 
@@ -357,3 +358,36 @@ Check a model's licence before you publish. Some, like Mixamo's, can be used in 
 - **Renders need WebGL.** That's normally your GPU. A render fails with a message if it can't start, or if a model can't load.
 - **Every frame comes from the time alone,** so the same moment always draws the same picture, in preview and in the render.
 - **The look is stylised.** For photoreal shots, render in a tool like Blender. Formercial doesn't have a video block yet to bring that footage in.
+
+## Smoke, sparks and dust
+
+A `particles` actor is a stream of small things leaving a point. It is placed
+like any other actor, so it rides along with a parent that moves.
+
+```json
+{ "kind": "particles", "id": "sparks", "position": [0, 0.7, 0],
+  "count": 140, "life": 1.4, "speed": 2.2, "spread": 38,
+  "gravity": -3.2, "size": 0.09, "growTo": 0.2, "color": "#ffb25a" }
+```
+
+`direction` is where the spray points and `spread` is how wide the cone opens,
+in degrees: 0 is a beam, 360 goes every way. `gravity` pulls along the
+vertical — negative falls, a small positive number is what makes smoke rise.
+`growTo` is the size at the end of a life as a share of `size`, so smoke
+swells as it climbs and a spark shrinks to nothing.
+
+Turn `glow` off for smoke, dust and rain. On, which is the default, the
+particles add their light together, which is right for sparks and fire and
+turns two overlapping puffs of smoke white.
+
+`burst` fires them all at once and lets them die, for an impact; left off,
+births are staggered through one life and the stream is already running when
+the scene opens.
+
+Every particle's place is worked out from its own seed and the time, never
+stepped from the frame before — the same rule as everything else here, and
+what lets a render draw its frames out of order and in pieces. `seed` picks
+which spray you get; the same seed is the same spray on every machine.
+
+They are charged against the stage budget by their count, so a scene cannot
+ask for more of them than a browser will draw.

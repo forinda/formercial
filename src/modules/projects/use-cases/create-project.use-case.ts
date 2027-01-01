@@ -2,6 +2,7 @@ import { HttpException, Inject, Service } from '@forinda/kickjs'
 import { SLUG, slugFrom, starterProject } from '@/core/project/project'
 import { FormercialSettings } from '@/core/settings'
 import type { Workspace } from '@/core/storage/workspace'
+import { withTheme } from '@/core/project/themes'
 import { fromPreset, storePresetFonts } from '@/presets'
 import { WORKSPACE } from '../tokens'
 
@@ -9,7 +10,7 @@ import { WORKSPACE } from '../tokens'
 export class CreateProjectUseCase {
   constructor(@Inject(WORKSPACE) private readonly ws: Workspace) {}
 
-  async execute(input: { name: string; preset?: string }) {
+  async execute(input: { name: string; preset?: string; theme?: string }) {
     const name = input.name.trim()
     if (!name) throw HttpException.badRequest('name is required')
     const taken = new Set((await this.ws.list()).map((p) => p.slug))
@@ -21,6 +22,7 @@ export class CreateProjectUseCase {
     try {
       const { voice } = FormercialSettings.get()
       project = input.preset ? fromPreset(input.preset, name, voice) : starterProject(name, voice)
+      if (input.theme) project = withTheme(project, input.theme)
     } catch (err) {
       throw HttpException.badRequest((err as Error).message)
     }

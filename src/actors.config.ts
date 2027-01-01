@@ -11,7 +11,12 @@
 //       root.add(new three.Mesh(new three.TorusGeometry(a.radius, 0.2, 12, 48)))
 //       return { root }   // where it goes is stageAt's business, never yours
 //     },
+//     cost: 14_000,   // rough vertices, against the stage budget; or (a) => …
 //   })
+//
+// `cost` is optional and defaults to what a box costs. Declare it if the kind
+// builds more than that: the budget is there to refuse a stage the browser
+// cannot draw, and a kind that under-declares is the one case it waves through.
 // Kinds need a scope: `myorg/pipe`, not `pipe`.
 import { defineActor } from '@/player/stage3d/actors'
 

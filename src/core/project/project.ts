@@ -482,6 +482,55 @@ const BUILT_IN_ACTORS = z.discriminatedUnion('kind', [
     color: hex.default('#8aa0b8'),
   }),
   /**
+   * A stream of small things: smoke, sparks, dust, rain, a burst.
+   *
+   * Every particle's place is worked out from its own seed and the time,
+   * with no step from the frame before — so a spark is in the same place on
+   * frame 300 whether or not frame 299 was ever drawn, which is what lets a
+   * render draw its frames in any order and in pieces.
+   */
+  z.strictObject({
+    ...actorBase,
+    kind: z.literal('particles'),
+    /** How many are alive at once. */
+    count: z.number().int().min(1).max(400).default(80),
+    /** How long one lives, in seconds, before it starts again. */
+    life: positive.max(30).default(1.6),
+    /** How fast they leave, in units a second. */
+    speed: positive.max(50).default(1.2),
+    /** How wide the spray is, in degrees: 0 is a beam, 360 is every way. */
+    spread: z.number().min(0).max(360).default(45),
+    /** Which way it points before the spread opens it up. */
+    direction: vec3.default([0, 1, 0]),
+    /** Pull along the vertical, in units a second squared: negative falls. */
+    gravity: z.number().min(-50).max(50).default(-1),
+    /** How far from the middle they start. */
+    spawn: z.number().min(0).max(20).default(0),
+    /** How big one is when it is born. */
+    size: positive.max(10).default(0.12),
+    /** How big it is when it dies, as a share of `size`: 0 shrinks away. */
+    growTo: z.number().min(0).max(10).default(1),
+    color: hex.default('#f2c14e'),
+    /** Fades out over its life, rather than blinking out at the end. */
+    fade: z.boolean().default(true),
+    /**
+     * They add their light together, as sparks and fire do.
+     *
+     * Off for smoke, dust and rain: two puffs of additive smoke over each
+     * other come out white.
+     */
+    glow: z.boolean().default(true),
+    /**
+     * They all start together, instead of spread through the life.
+     *
+     * A burst on impact, rather than a stream that has been going since the
+     * scene began.
+     */
+    burst: z.boolean().default(false),
+    /** The seed the directions come from: change it for a different spray. */
+    seed: z.number().int().min(0).max(9999).default(1),
+  }),
+  /**
    * A graph of one actor's motion, drawn beside it as it happens.
    *
    * The plot is the second half of a physics explanation: the ball rises and
@@ -1306,6 +1355,40 @@ const BlockSchema = z.lazy(() => {
   return z.discriminatedUnion('type', BLOCK_VARIANTS as never)
 }) as z.ZodType<z.output<typeof BUILT_IN_BLOCKS>, z.input<typeof BUILT_IN_BLOCKS>>
 
+/**
+ * One block type's own schema, and the types there are.
+ *
+ * A projection of the same list the project schema is composed from, so a
+ * registered type appears here without anything else being maintained. An
+ * agent adding one `code` block should not have to read every block's schema
+ * to find out what a `code` block needs.
+ */
+export const blockTypeNames = (): string[] => BLOCK_VARIANTS.map(literalOf('type'))
+export const blockVariant = (type: string): z.ZodObject | undefined =>
+  BLOCK_VARIANTS.find((v) => literalOf('type')(v) === type)
+
+/** The same for the kinds of thing a 3D stage can hold. */
+export const actorKindNames = (): string[] => ACTOR_VARIANTS.map(literalOf('kind'))
+export const actorVariant = (kind: string): z.ZodObject | undefined =>
+  ACTOR_VARIANTS.find((v) => literalOf('kind')(v) === kind)
+
+/** The field names a variant takes, in the order the schema lists them. */
+export const fieldsOf = (variant: z.ZodObject): string[] => Object.keys(variant.shape)
+
+/**
+ * The value of a variant's discriminating literal.
+ *
+ * Read off the schema rather than kept in a list beside it: a list is a
+ * second thing to maintain, and the first registered type that forgot to
+ * update it would simply be missing.
+ */
+function literalOf(key: string) {
+  return (variant: z.ZodObject): string => {
+    const field = variant.shape[key] as z.ZodLiteral<string> | undefined
+    return field ? String(field.value) : ''
+  }
+}
+
 export const TRANSITIONS = [
   'fade',
   'cut',
@@ -1328,6 +1411,8 @@ const registered = new Set<string>()
 export const registerTransitionName = (name: string) => registered.add(name)
 export const isTransitionName = (name: string) =>
   (TRANSITIONS as readonly string[]).includes(name) || registered.has(name)
+/** Every transition this build knows, built-in and registered. */
+export const transitionNames = (): string[] => [...TRANSITIONS, ...registered]
 
 const sceneBase = {
   // Used in file names (voice/<id>.tts.mp3), so no slashes or dots.
@@ -1517,10 +1602,36 @@ export function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
     )
   // Every point is a sample of the whole stage, and a speed is two of them.
   if (a.kind === 'plot') return LABEL_COST + a.points * (a.quantity === 'speed' ? 6_000 : 2_000)
+  // Two triangles each, but every one is a draw-time transform and a
+  // texture's worth of overdraw, so they are charged well above their
+  // vertices.
+  if (a.kind === 'particles') return a.count * 900
   if (a.kind === 'person') return 10_000
   if (a.kind === 'building') return 5_000 + (a.label ? LABEL_COST : 0)
   if (a.kind === 'car') return 5_000
-  return 2_000
+  // A registered kind charges what it declared. Without this every plugin
+  // actor paid the default whatever it built, so the budget that is supposed
+  // to stop a stage nobody can draw stopped nothing for exactly the actors
+  // nobody has seen.
+  const declared = ACTOR_COSTS.get((a as { kind: string }).kind)
+  return declared ? declared(a) : DEFAULT_ACTOR_COST
+}
+
+/** What an actor kind charges: a number, or a function of the actor. */
+export type ActorCost = number | ((actor: { kind: string }) => number)
+/** What a kind that declares nothing is charged. */
+export const DEFAULT_ACTOR_COST = 2_000
+const ACTOR_COSTS = new Map<string, (actor: { kind: string }) => number>()
+
+/**
+ * What a registered kind charges against the stage budget.
+ *
+ * Declared beside its schema and its builder, like everything else about a
+ * kind, and read by `actorCost` above. A kind that declares nothing pays the
+ * default, which is what every registered kind paid before.
+ */
+export function registerActorCost(kind: string, cost: ActorCost) {
+  ACTOR_COSTS.set(kind, typeof cost === 'number' ? () => cost : cost)
 }
 
 /**

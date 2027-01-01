@@ -8,6 +8,7 @@ import {
   type Format,
   type Project,
 } from '@/core/project/project'
+import { themes, withTheme } from '@/core/project/themes'
 import { Button } from '@/client/components/ui/button'
 import { Input } from '@/client/components/ui/input'
 import { Label } from '@/client/components/ui/label'
@@ -133,6 +134,33 @@ export function ThemePanel({
         </div>
       </Group>
       <Group title="Colors">
+        {/* A whole look in one press, then change any of it below: eight
+            colors chosen by hand is how a project ends up looking like eight
+            decisions rather than one. The project's own font files are kept. */}
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          {themes().map((named) => (
+            <button
+              key={named.id}
+              type="button"
+              title={named.description}
+              className="flex items-center gap-1.5 rounded-sm border px-2 py-1 text-xs hover:bg-accent"
+              onClick={() => onChange(withTheme(project, named.id))}
+            >
+              <span className="flex">
+                {[named.theme.colors.bg, named.theme.colors.fg, named.theme.colors.accent].map(
+                  (c) => (
+                    <i
+                      key={c}
+                      className="-ml-1 size-3 rounded-full border border-border first:ml-0"
+                      style={{ background: c }}
+                    />
+                  ),
+                )}
+              </span>
+              {named.title}
+            </button>
+          ))}
+        </div>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(90px,1fr))] gap-2">
           {(Object.keys(theme.colors) as (keyof typeof theme.colors)[]).map((k) => (
             <label key={k} className="flex items-center gap-1.5 text-xs text-muted-foreground">

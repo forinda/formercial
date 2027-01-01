@@ -17,6 +17,7 @@ import { buildGraph } from './graph'
 import { buildLogo } from './logo'
 import { buildTrail, buildVector } from './overlay'
 import { buildAngle, buildAxes, buildMeasure } from './measure'
+import { buildParticles } from './particles'
 import { buildPlot } from './plot'
 import { textTexture as texture } from './text'
 import { isDecoderUrl, modelMayLoad } from './model-url'
@@ -592,6 +593,7 @@ forKind('measure', (a, ctx) => buildMeasure(a, ctx.theme.fonts.body))
 forKind('angle', (a, ctx) => buildAngle(a, ctx.theme.fonts.body))
 forKind('axes', (a, ctx) => buildAxes(a, ctx.theme.fonts.body))
 forKind('plot', (a, ctx) => buildPlot(a, ctx.theme.fonts.body, ctx.theme.colors.fg))
+forKind('particles', (a) => buildParticles(a))
 forKind('trail', (a) => buildTrail(a))
 forKind('building', (a, ctx) => buildBuilding(a, ctx.theme.fonts.display))
 forKind('car', (a) => buildCar(a.color))

@@ -54,6 +54,15 @@ export interface RenderProgress {
 export interface RenderDriver {
   name: string
   check(): Promise<Check>
+  /**
+   * How this driver opens a page, when it opens one at all.
+   *
+   * A preview draws a frame through the same page the driver would, so it has
+   * to open it the same way: a driver that needs GL flags to get a WebGL
+   * context would otherwise render a 3D scene perfectly and preview it as an
+   * error.
+   */
+  page?: { args?: string[]; env?: Record<string, string> }
   render(
     job: RenderJob,
     dir: string,

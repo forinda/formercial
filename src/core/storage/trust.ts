@@ -11,7 +11,20 @@ import { dirname, join } from 'node:path'
 import { carriesCode, type Project } from '@/core/project/project'
 import { FormercialSettings } from '@/core/settings'
 
-type TrustFile = Record<string, Record<string, string>>
+/**
+ * What was trusted, per workspace and slug.
+ *
+ * The older form is the project's hash alone, and is still read: a trust file
+ * written before the parts existed keeps working, and the first trust after
+ * that writes the new form.
+ */
+type TrustRecord = string | { hash: string; parts: Record<string, string> }
+type TrustFile = Record<string, Record<string, TrustRecord>>
+
+const hashOf = (record: TrustRecord | undefined) =>
+  typeof record === 'string' ? record : record?.hash
+const partsOf = (record: TrustRecord | undefined) =>
+  typeof record === 'string' || !record ? {} : record.parts
 
 export function defaultTrustFile(): string {
   const { trustFile } = FormercialSettings.get()
@@ -57,6 +70,68 @@ export function customHash(project: Project): string | null {
   return createHash('sha256').update(JSON.stringify(code)).digest('hex')
 }
 
+/** One piece of code a project carries, as it is shown to whoever is asked to trust it. */
+export type CodePart = {
+  kind: 'scene' | 'plugin'
+  /** The scene's id, or the plugin's `use` name. */
+  id: string
+  /** How much code it is, so a one-line tweak and a new program do not look alike. */
+  lines: number
+  hash: string
+}
+
+/**
+ * Every piece of code in a project, one entry each.
+ *
+ * `customHash` answers whether anything changed; this answers what. Trusting
+ * code nobody has seen is the thing to avoid, and "this project has custom
+ * scenes" does not tell anyone which, or what is new since they last looked.
+ */
+export function codeParts(project: Project): CodePart[] {
+  const digest = (...of: unknown[]) => createHash('sha256').update(JSON.stringify(of)).digest('hex')
+  const count = (...text: string[]) =>
+    text
+      .join('\n')
+      .split('\n')
+      .filter((line) => line.trim()).length
+  const scenes = project.scenes.flatMap((s) =>
+    s.kind === 'custom'
+      ? [
+          {
+            kind: 'scene' as const,
+            id: s.id,
+            lines: count(s.html, s.css ?? '', s.script ?? ''),
+            hash: digest(s.html, s.css, s.script),
+          },
+        ]
+      : [],
+  )
+  // A plugin's part covers the blocks that use it, exactly as the project
+  // hash does. A plugin whose author wrote `fetch(b.props.url)` is doing what
+  // it was trusted to do, and changing that url changes where trusted code
+  // reaches — so leaving the props out would untrust the project while every
+  // part still read "trusted", which tells the reader the opposite of what
+  // happened.
+  const usesOf = (use: string) =>
+    project.scenes.flatMap((s) =>
+      s.kind === 'blocks'
+        ? s.blocks
+            .filter((b) => b.type === 'plugin' && (b as { use: string }).use === use)
+            .map((b) => [s.id, (b as { props: unknown }).props])
+        : [],
+    )
+  const plugins = (project.plugins ?? []).map((p) => ({
+    kind: 'plugin' as const,
+    id: p.use,
+    lines: count(p.script),
+    hash: digest(p.use, p.api, p.script, usesOf(p.use)),
+  }))
+  return [...scenes, ...plugins]
+}
+
+/** A part, with how it stands against what was trusted last. */
+export type PartStanding = CodePart & { standing: 'new' | 'changed' | 'trusted' }
+
 /** `workspace` names where the projects are: an absolute folder, or `s3:<bucket>`. */
 export type Trust = ReturnType<typeof createTrust>
 
@@ -73,13 +148,37 @@ export function createTrust(opts: { workspace: string; file?: string }) {
     /** A project with no custom scenes needs no trust. */
     async isTrusted(slug: string, project: Project): Promise<boolean> {
       const hash = customHash(project)
-      return hash === null || (await read())[opts.workspace]?.[slug] === hash
+      return hash === null || hashOf((await read())[opts.workspace]?.[slug]) === hash
+    },
+
+    /**
+     * What a trust decision here would be about.
+     *
+     * Each piece of code the project carries, and whether it is new, changed
+     * since the last decision, or the same code that was trusted before — so
+     * the question is "run these two changed scenes?" rather than "trust this
+     * project?".
+     */
+    async standing(slug: string, project: Project): Promise<PartStanding[]> {
+      const known = partsOf((await read())[opts.workspace]?.[slug])
+      return codeParts(project).map((part) => ({
+        ...part,
+        standing: !(part.id in known)
+          ? 'new'
+          : known[part.id] === part.hash
+            ? 'trusted'
+            : 'changed',
+      }))
     },
     async set(slug: string, project: Project, trusted: boolean): Promise<void> {
       const all = await read()
       const mine = (all[opts.workspace] ??= {})
       const hash = customHash(project)
-      if (trusted && hash) mine[slug] = hash
+      if (trusted && hash)
+        mine[slug] = {
+          hash,
+          parts: Object.fromEntries(codeParts(project).map((p) => [p.id, p.hash])),
+        }
       else delete mine[slug]
       await mkdir(dirname(file), { recursive: true })
       await writeFile(file, `${JSON.stringify(all, null, 2)}\n`, { mode: 0o600 })

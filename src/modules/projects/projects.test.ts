@@ -222,6 +222,27 @@ describe('projects api', () => {
       .expect(202)
   })
 
+  test('the editor can ask what it would be trusting', async () => {
+    const http = await boot()
+    await pull(customProject())
+    const before = (await http.get('/api/v1/projects/demo/trust').expect(200)).body
+    expect(before.trusted).toBe(false)
+    // The version the list describes, so the editor can refuse to offer the
+    // button against code the reader is not looking at.
+    expect(before.version).toBe((await http.get('/api/v1/projects/demo')).body.version)
+    expect(before.parts).toEqual([
+      expect.objectContaining({ kind: 'scene', standing: 'new', lines: expect.any(Number) }),
+    ])
+
+    await http
+      .post('/api/v1/projects/demo/trust')
+      .send({ trusted: true, version: (await http.get('/api/v1/projects/demo')).body.version })
+      .expect(204)
+    const after = (await http.get('/api/v1/projects/demo/trust').expect(200)).body
+    expect(after.trusted).toBe(true)
+    expect(after.parts[0].standing).toBe('trusted')
+  })
+
   test('lists drivers with their checks', async () => {
     const http = await boot([driver('broken', { ok: false })])
     const res = await http.get('/api/v1/drivers').expect(200)

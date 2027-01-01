@@ -61,6 +61,18 @@ Everything about a commercial lives in its folder's `project.json`. The editor w
 
 A font family without files in the project falls back to what's installed on the machine.
 
+### Named looks
+
+Four themes ship here — **Deep teal** (the default), **Midnight**, **Paper**
+and **Slate** — and a plugin can register its own in `src/themes.config.ts`.
+Press one under Project &rarr; Colors and its eight colors and three families
+are written into the project; the project's own font files are kept. Agents
+get the same list from `list_themes`, and `create_project` takes a `theme`.
+
+A theme is copied in, never referenced: a project stays a complete
+description of itself, so nothing about a render depends on which themes the
+machine that renders it happens to have.
+
 ## Music
 
 One bed under the whole video:
