@@ -1,14 +1,16 @@
 import { describe, expect, test } from 'vitest'
-import { alignWords, captionChunks } from './caption-chunks'
+import { alignWords, captionChunks, estimateWords } from './caption-chunks'
 
 describe('captionChunks', () => {
   test('a short caption stays whole, for all its time', () => {
-    expect(captionChunks('Hello there.', 3)).toEqual([{ text: 'Hello there.', start: 0, end: 3 }])
+    expect(captionChunks('Hello there.', 3)).toMatchObject([
+      { text: 'Hello there.', start: 0, end: 3 },
+    ])
   })
 
   test('two sentences that fit together stay together', () => {
     const text = 'The first sentence is sufficiently long. OK.'
-    expect(captionChunks(text, 4)).toEqual([{ text, start: 0, end: 4 }])
+    expect(captionChunks(text, 4)).toMatchObject([{ text, start: 0, end: 4 }])
   })
 
   test('a word longer than the limit is broken to fit', () => {
@@ -74,5 +76,51 @@ describe('alignWords', () => {
   test('words past the last match run to the end of the clip', () => {
     const timed = alignWords(['a', 'b', 'c'], [{ text: 'a', start: 0, end: 1 }], 3)
     expect(timed.map((w) => w.start)).toEqual([0, 1, 2])
+  })
+})
+
+describe('word times for a voice that reports none', () => {
+  test('every piece carries them, so a recording lights word by word too', () => {
+    // Before this, a recording left `words` undefined and nothing lit at all:
+    // the scene showed the whole piece while the rest of the video lit.
+    const text =
+      'It looks like hacking in a film, but it is nothing like that. See this? I typed one command, and a folder appeared.'
+    for (const piece of captionChunks(text, 10)) {
+      expect(piece.words, piece.text).toBeDefined()
+      expect(piece.words?.map((w) => w.text).join(' ')).toBe(piece.text)
+    }
+  })
+
+  test('they run in order and stay inside their own piece', () => {
+    // Estimates drift. Keeping each piece's words inside it means the drift
+    // cannot accumulate across a caption: every piece starts on the clock.
+    for (const piece of captionChunks('word '.repeat(40).trim(), 12)) {
+      const words = piece.words ?? []
+      expect(words[0].start).toBeCloseTo(piece.start, 6)
+      expect(words.at(-1)?.end).toBeCloseTo(piece.end, 6)
+      for (let i = 1; i < words.length; i++) expect(words[i].start).toBeCloseTo(words[i - 1].end, 6)
+    }
+  })
+
+  test('a longer word is given longer, but not in proportion to its letters', () => {
+    // Every word costs something to say before its letters do, so the share is
+    // length plus a constant. Without the constant "a" gets a ninth of what
+    // "impossible" gets, which no one says.
+    const [a, long] = estimateWords(['a', 'impossible'], 0, 1)
+    const span = (w: { start: number; end: number }) => w.end - w.start
+    expect(span(long)).toBeGreaterThan(span(a))
+    expect(span(long) / span(a)).toBeLessThan(4)
+    expect(span(a) + span(long)).toBeCloseTo(1, 6)
+  })
+
+  test('the voice’s own times win wherever it gives them', () => {
+    // The estimate is a floor, never a ceiling: a real aligner replaces it.
+    const said = [
+      { text: 'Hello', start: 0.5, end: 0.9 },
+      { text: 'there', start: 1.4, end: 1.9 },
+    ]
+    const [piece] = captionChunks('Hello there', 3, 70, said)
+    expect(piece.words?.[0]).toMatchObject({ start: 0.5, end: 0.9 })
+    expect(piece.words?.[1]).toMatchObject({ start: 1.4, end: 1.9 })
   })
 })
