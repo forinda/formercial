@@ -41,8 +41,18 @@ import { fileUrl } from './useProject'
 const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`
 
 /** Re-made only when the project or clips change: the player is rebuilt on a new timeline. */
-export function usePreviewTimeline(project: Project, clips: Record<string, Clip>): Timeline {
-  return useMemo(() => resolveTimeline(project, clips, sceneNeeds), [project, clips])
+export function usePreviewTimeline(
+  project: Project,
+  clips: Record<string, Clip>,
+  format?: Format,
+): Timeline {
+  // The preview cuts the way the render will: a scene this format does not
+  // show should be missing here too, or the editor's clock disagrees with the
+  // file it produces.
+  return useMemo(
+    () => resolveTimeline(project, clips, sceneNeeds, format),
+    [project, clips, format],
+  )
 }
 
 /** A short clip stays this wide, so it can be seen and clicked. */
@@ -61,7 +71,7 @@ function SceneThumb(props: {
   const host = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const one = { ...project, scenes: [scene] }
-    const timeline = resolveTimeline(one, clip ? { [scene.id]: clip } : {}, sceneNeeds)
+    const timeline = resolveTimeline(one, clip ? { [scene.id]: clip } : {}, sceneNeeds, format)
     const player = createPlayer(host.current!, one, timeline, format, {
       trusted,
       captions: false,
@@ -180,7 +190,6 @@ export function Preview(props: {
   project: Project
   clips: Record<string, Clip>
   trusted: boolean
-  timeline: Timeline
   selected: string
   onSelect(id: string): void
   onScenes(scenes: Project['scenes']): void
@@ -190,7 +199,7 @@ export function Preview(props: {
   children: ReactNode
   panel: RefObject<PanelImperativeHandle | null>
 }) {
-  const { project, clips, timeline } = props
+  const { project, clips } = props
   const wide = useWide()
   const timelinePanel = usePanelRef()
   const [panelHidden, setPanelHidden] = useState(false)
@@ -200,6 +209,10 @@ export function Preview(props: {
   const host = useRef<HTMLDivElement>(null)
   const player = useRef<Player | null>(null)
   const [format, setFormat] = useState<Format>(project.formats[0] ?? '16:9')
+  // Cut for the shape on screen rather than for the project in general, so a
+  // scene this format does not show is missing from the preview's clock the
+  // same way it will be missing from the file.
+  const timeline = usePreviewTimeline(project, clips, format)
   const [t, setT] = useState(() => Math.min(1, timeline.total))
   const [playing, setPlaying] = useState(false)
   // Open a second in, where the first scene has appeared, not on its blank start.

@@ -10,7 +10,7 @@ import { TooltipProvider } from '@/client/components/ui/tooltip'
 import { HistoryPanel } from '@/client/editor/history'
 import { IconButton } from '@/client/editor/icon-button'
 import { RenderPanel, ThemePanel } from '@/client/editor/panels'
-import { Preview, usePreviewTimeline } from '@/client/editor/preview'
+import { Preview } from '@/client/editor/preview'
 import { SceneActions, SceneForm } from '@/client/editor/scenes'
 import { ThemeToggle } from '@/client/editor/theme'
 import { api, useProject } from '@/client/editor/useProject'
@@ -48,7 +48,6 @@ export default function Editor(props: {
   const [selected, setSelected] = useState(project.scenes[0].id)
   const [tab, setTab] = useState<Tab>('scene')
   const panel = usePanelRef()
-  const timeline = usePreviewTimeline(project, clips)
   const scene = project.scenes.find((s) => s.id === selected) ?? project.scenes[0]
   const setScenes = (scenes: Scene[]) => session.set({ ...project, scenes })
   const setScene = (s: Scene) => setScenes(project.scenes.map((x) => (x.id === s.id ? s : x)))
@@ -196,7 +195,6 @@ export default function Editor(props: {
           project={project}
           clips={clips}
           trusted={trusted}
-          timeline={timeline}
           selected={scene.id}
           onSelect={setSelected}
           onScenes={setScenes}

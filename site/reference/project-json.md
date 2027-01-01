@@ -84,6 +84,7 @@ Every scene has:
 | `transitionSeconds` | number, up to 5 | a length that suits the kind | How long the transition takes. It's part of this scene's time. |
 | `voice` | `"tts"` or `"recording"` | `"tts"` | `"recording"` uses `voice/<id>.rec.webm` when it exists. A recording's dead air at each end is left out of the scene's length, and its level is brought to the same place as a generated clip's. |
 | `gain` | number, -12 to 12 | `0` | This scene's voice, louder or quieter, in dB, on top of that levelling. |
+| `only` | array of formats | every format | The formats this scene appears in, like `["16:9"]`. Elsewhere it takes no time and is given no voice. |
 | `sounds` | array | `[]` | Sounds laid over this scene: `{ file, at, volume }`. `at` is measured from the scene's own start, so re-timing a scene keeps its sounds attached. `file` is an audio file under `media/`, like `media/whoosh.mp3`; `volume` is 1 for the file as it is, and `pan` moves it across the stereo picture, -1 hard left to 1 hard right. A file used several times is read once. |
 
 A `blocks` scene adds `blocks`: an array of [blocks](./blocks).
@@ -93,3 +94,26 @@ A `custom` scene adds `html`, `css` (both default `""`) and `script`, which must
 ## Scene length
 
 A scene lasts the longest of `minSeconds`, the time its blocks need plus one second, and its voice clip plus 1.3 seconds. The result is rounded up to a tenth of a second.
+
+## One project, three shapes
+
+A project renders to 16:9, 9:16 and 1:1 from the same scenes, reflowed by CSS
+and a per-format scale. That is deliberate: two projects would mean two scene
+lists, two sets of voice clips and silent drift between them.
+
+`only` is the narrow way out, for the cases a reflow cannot cover — a
+side-by-side diagram that needs the width, a stacked variant that only makes
+sense tall. It is on scenes and on blocks:
+
+```json
+{ "id": "compare", "kind": "blocks", "caption": "Two files at once.", "only": ["16:9"], "blocks": [] }
+{ "type": "doodle", "only": ["9:16", "1:1"], "items": [] }
+```
+
+A scene nobody shows in a format is not in that render at all: it takes no
+time, it is given no voice, and the scenes after it close up around it. A
+block nobody shows is never built — not hidden with CSS, which would still
+load its images and run its work — and asks that format for none of the
+scene's length. A scene whose every block belongs elsewhere still runs for its
+own `minSeconds`: it is a scene with nothing in it, not a scene of no length.
+
