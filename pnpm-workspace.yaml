@@ -9,6 +9,11 @@ minimumReleaseAgeExclude:
   - '@forinda/kickjs@10.14.0'
   - '@forinda/kickjs-storage@0.4.0'
   - '@forinda/kickjs-devtools@7.19.1'
+  # node-forge is a peer of @signpdf/signer-p12 and nothing declared a version,
+  # so pnpm resolved 1.4.3 and Dependabot had nothing to open a PR against.
+  # 1.5.0 clears every node-forge advisory; it is named here so the gate lets
+  # this one version through without waiting it out.
+  - 'node-forge@1.5.0'
 
 onlyBuiltDependencies:
   - '@swc/core'
