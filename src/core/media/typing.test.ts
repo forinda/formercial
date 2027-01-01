@@ -239,3 +239,21 @@ describe('a block that is not really there', () => {
     expect(typingFilesFor(p).map((f) => f.path)).toEqual([typingPath(SOURCE, DEFAULT_CPS)])
   })
 })
+
+describe('the budget is charged what the work costs', () => {
+  test('an early exit means the keys past it are never synthesised', () => {
+    // Not just dropped for falling outside the track: a block exiting after a
+    // tenth of a second is charged a tenth of a second of budget, so work it
+    // does beyond that is work the budget cannot see.
+    const huge = 'q'.repeat(6000)
+    const started = Date.now()
+    const bytes = typingWav(huge, 200, 0.05)
+    const took = Date.now() - started
+    const whole = Date.now()
+    typingWav(huge, 200)
+    const wholeTook = Date.now() - whole
+    expect(samples(bytes).length / SR).toBeLessThan(0.3)
+    // The clipped one is a fraction of the work, not the same work thrown away.
+    expect([took < 50, took < wholeTook].every(Boolean)).toBe(true)
+  })
+})

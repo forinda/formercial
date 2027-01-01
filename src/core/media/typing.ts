@@ -67,6 +67,9 @@ const MAX_KEYS = 6000
  */
 const MAX_PROJECT_SECONDS = 600
 
+/** A little room after the last key, so it is not clipped by the end of the file. */
+const TAIL = 0.12
+
 /**
  * One keystroke.
  *
@@ -108,14 +111,22 @@ function voiceFor(ch: string): { dur: number; cut: number; gain: number } {
 export function typingWav(source: string, cps: number, until?: number): Uint8Array {
   // Sliced before it is spread: a megabyte of source should not become a
   // megabyte-long array on its way to being thrown away.
-  const most = Math.max(0, Math.min(MAX_KEYS, Math.floor(MAX_SECONDS * cps)))
+  //
+  // `until` belongs in this bound and not only in the track length. A block
+  // that exits after a tenth of a second is charged a tenth of a second of
+  // budget, so if the keys past the exit were still synthesised and then
+  // dropped for falling outside the track, the work would be real and the
+  // budget would not know about it. Key `i` sounds at `(i + 1) / cps`, so the
+  // ones that can be heard are those below `until * cps`.
+  const window = Math.min(MAX_SECONDS, until ?? Infinity)
+  const most = Math.max(0, Math.min(MAX_KEYS, Math.floor(window * cps)))
   const chars = [...source.slice(0, most)]
   // A little tail so the last key is not clipped by the end of the file.
   // `until` is what stops a block with an `out` ticking on after it has left
   // the picture: the mixer plays a file whole and applies no block exits, so
   // the file itself has to end. Keys past the end fall outside the track and
   // are dropped where it is written, which needs no separate guard.
-  const seconds = Math.min(chars.length / cps, until ?? Infinity) + 0.12
+  const seconds = Math.min(chars.length / cps, until ?? Infinity) + TAIL
   const track: Samples = new Float64Array(Math.max(1, Math.round(SR * seconds)))
   // Mixed in place, not with `lay`. That copies the whole track per call,
   // which is fine for eight transition sounds and quadratic here: a thousand
@@ -177,7 +188,8 @@ function typedBlocks(
       // to the block, so the gap between them is how long it is on screen.
       const until = block.out != null && block.out > at ? block.out - at : undefined
       const length = Math.min(MAX_KEYS, block.source.length) / cps
-      const seconds = Math.min(MAX_SECONDS, until ?? length, length)
+      // The tail is part of the file, so it is part of what the budget buys.
+      const seconds = Math.min(MAX_SECONDS, until ?? length, length) + TAIL
       if (seconds > budget) continue
       budget -= seconds
       found.push({
