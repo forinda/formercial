@@ -3,14 +3,21 @@ import type { z } from 'zod'
 import { Label } from '@/client/components/ui/label'
 import { Textarea } from '@/client/components/ui/textarea'
 
-/** A label over its control. */
-export function Field(props: { id: string; label: ReactNode; children: ReactNode }) {
+/** A label over its control, and under it the hint the field carries, if any. */
+export function Field(props: {
+  id: string
+  label: ReactNode
+  /** What this field is for, shown under the control. */
+  hint?: ReactNode
+  children: ReactNode
+}) {
   return (
     <div className="grid flex-1 content-start gap-1.5">
       <Label htmlFor={props.id} className="font-normal text-muted-foreground">
         {props.label}
       </Label>
       {props.children}
+      {props.hint ? <p className="text-muted-foreground text-xs">{props.hint}</p> : null}
     </div>
   )
 }
@@ -29,6 +36,8 @@ export function Group(props: { title: ReactNode; children: ReactNode }) {
 export function JsonField<T>(props: {
   id: string
   label: string
+  /** What this value is for, shown under the box. */
+  hint?: ReactNode
   value: T
   schema: z.ZodType<T>
   /** Empty text means this; a field without it must always hold something. */
@@ -54,7 +63,7 @@ export function JsonField<T>(props: {
     props.onChange(value)
   }
   return (
-    <Field id={props.id} label={props.label}>
+    <Field hint={props.hint} id={props.id} label={props.label}>
       <Textarea
         id={props.id}
         rows={12}

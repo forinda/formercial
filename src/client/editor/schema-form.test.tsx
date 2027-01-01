@@ -92,6 +92,41 @@ describe('the form a plugin block gets from its schema', () => {
     )
   })
 
+  test('a title names the field, so URL is not shown as Url', () => {
+    const html = render(z.object({ url: z.string().meta({ title: 'URL' }) }), { url: 'a.com' })
+    expect(html).toContain('>URL</label>')
+    expect(html).not.toContain('>Url</label>')
+  })
+
+  test('describe() is shown, not dropped, whatever shape the field is', () => {
+    // Including the JSON box: an author writes one `.describe()` and it should
+    // not matter which renderer the field happens to land on.
+    const html = render(
+      z.object({
+        speed: z.number().describe('how fast the needle moves'),
+        points: z.array(z.object({ x: z.number() })).describe('where the marks go'),
+      }),
+      { speed: 3, points: [] },
+    )
+    expect(html).toContain('how fast the needle moves')
+    expect(html).toContain('where the marks go')
+    // Under the control, not above it: a hint above the input reads as part of
+    // the label and pushes the field it explains off the first screen.
+    expect(html.indexOf('how fast the needle moves')).toBeGreaterThan(html.indexOf('type="number"'))
+  })
+
+  test('min and max reach the input, so the stepper agrees with the schema', () => {
+    const html = render(z.object({ size: z.number().min(2).max(8) }), { size: 4 })
+    expect(html).toContain('max="8"')
+    expect(html).toContain('min="2"')
+  })
+
+  test('a field with no title still reads as a sentence', () => {
+    expect(render(z.object({ strokeWidth: z.number() }), { strokeWidth: 1 })).toContain(
+      '>Stroke width</label>',
+    )
+  })
+
   test('a refine on the schema does not stop the form appearing', () => {
     // I expected toJSONSchema to refuse this and the form to fall back to its
     // message. It does not: with unrepresentable 'any' the fields come through,
