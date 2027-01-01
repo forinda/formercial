@@ -3,7 +3,16 @@ name: Docs
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'CONTRIBUTING.md', 'SECURITY.md', '.github/workflows/docs.yml']
+    # The scripts and the docs:build script itself decide what gets published,
+    # so a change to one has to publish too — without them here, a fix to the
+    # build waits for the next change under site/.
+    paths:
+      - 'site/**'
+      - 'scripts/docs-*.mjs'
+      - 'package.json'
+      - 'CONTRIBUTING.md'
+      - 'SECURITY.md'
+      - '.github/workflows/docs.yml'
   workflow_dispatch:
 
 permissions:
