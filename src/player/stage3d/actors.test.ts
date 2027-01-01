@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import * as THREE from 'three'
+import { PLUGIN_API } from '@/core/plugin-id'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import { Stage3dActorsSchema } from '@/core/project/project'
@@ -13,6 +14,7 @@ import './stage'
  * config is read at boot, projects afterwards.
  */
 const pipe = defineActor({
+  api: PLUGIN_API,
   kind: 'test/pipe',
   schema: z.strictObject({
     kind: z.literal('test/pipe'),
@@ -73,11 +75,24 @@ describe('the actor registry', () => {
     expect(() => registerActorBuilder('box', pipe.build)).toThrow('two actors are named "box"')
   })
 
+  test('an actor built for another plugin API is refused at registration', () => {
+    expect(() =>
+      defineActor({
+        api: 0,
+        kind: 'test/aged',
+        schema: z.strictObject({ kind: z.literal('test/aged'), id: z.string() }),
+        build: pipe.build,
+      }),
+    ).toThrow('plugin API 0')
+    expect(actorBuilder('test/aged')).toBeUndefined()
+  })
+
   test('a kind added after a project has been read is refused, not ignored', () => {
     // zod memoises what z.lazy returns, so a late variant would never be seen.
     // The tests above have read a project, so the schema is sealed by now.
     expect(() =>
       defineActor({
+        api: PLUGIN_API,
         kind: 'test/late',
         schema: z.strictObject({ kind: z.literal('test/late'), id: z.string() }),
         build: pipe.build,

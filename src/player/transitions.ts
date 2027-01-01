@@ -1,7 +1,7 @@
 // How one scene gives way to the next, as a pure function of progress: no clocks
 // or randomness, so a moment in a transition always draws the same frame.
 import { clamp, EASES } from './ease'
-import { checkPluginId } from '@/core/plugin-id'
+import { checkApi, checkPluginId } from '@/core/plugin-id'
 import { registerTransitionName } from '@/core/project/project'
 
 export type Look = {
@@ -58,6 +58,15 @@ export type TransitionSpec = {
    * from give one that simply shows the scene.
    */
   opening?(p: number, w: number, h: number): Effect
+  /**
+   * The plugin API this transition was built against, as every contribution
+   * declares. Checked when it is registered, so a transition written against
+   * an older `Effect` is refused at boot rather than at the cut.
+   *
+   * The eleven built in do not carry one: they are this build, not a
+   * contribution to it.
+   */
+  api?: number
 }
 
 export const defineTransition = (spec: TransitionSpec): TransitionSpec => spec
@@ -175,6 +184,9 @@ for (const spec of TRANSITION_SPECS) {
 export function registerTransitions(specs: TransitionSpec[]) {
   for (const spec of specs) {
     checkPluginId('transition', spec.name)
+    // Required of anything coming through this door: registerTransitions is
+    // only ever called with contributions, the built-ins being seeded directly.
+    checkApi('transition', spec.name, spec.api ?? 0)
     if (BY_NAME.has(spec.name)) throw new Error(`two transitions are named "${spec.name}"`)
     BY_NAME.set(spec.name, spec)
     registerTransitionName(spec.name)

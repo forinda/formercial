@@ -6,6 +6,7 @@
 // description of itself.
 //
 //   registerTheme({
+//     api: PLUGIN_API,
 //     id: 'myorg/dusk',
 //     title: 'Dusk',
 //     description: 'Warm grey, for talks recorded in the evening',
@@ -19,8 +20,9 @@
 // Ids need a scope: `myorg/dusk`, not `dusk`. A theme that brings a font
 // registers the face in fonts.config.ts — an @font-face cannot live in a
 // shadow root, so they all go through the player's hoist to the page.
+import { PLUGIN_API } from '@/core/plugin-id'
 import { registerTheme } from '@/core/project/themes'
 
 export default []
 
-export { registerTheme }
+export { registerTheme, PLUGIN_API }

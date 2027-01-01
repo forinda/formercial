@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, test } from 'vitest'
+import { PLUGIN_API } from '@/core/plugin-id'
 import { type BlockDef, blockDef, blockDefs, defineBlock, registerBlock } from './blocks'
 
 /** Stated here rather than read back from the registry, so a change has to be meant. */
@@ -29,7 +30,7 @@ const BUILT_IN = [
 ]
 
 describe('the block registry', () => {
-  let gauge: BlockDef<never>
+  let gauge: BlockDef<never> & { api: number }
 
   test('it holds exactly the twenty built-in types', () => {
     expect(
@@ -61,6 +62,7 @@ describe('the block registry', () => {
     // Cast, not defineBlock: a registered type is not in the schema's union yet,
     // so nothing can type it until the schema is composed from this registry (#152).
     gauge = {
+      api: PLUGIN_API,
       type: 'myorg/gauge',
       needs: (b: { at?: number }) => (b.at ?? 0) + 2,
       mount: (root: HTMLElement) => {
@@ -68,7 +70,7 @@ describe('the block registry', () => {
         root.append(dial)
         return (local: number) => dial.setAttribute('data-at', String(local))
       },
-    } as unknown as BlockDef<never>
+    } as unknown as BlockDef<never> & { api: number }
     registerBlock(gauge)
 
     const def = blockDef('myorg/gauge')
@@ -89,10 +91,21 @@ describe('the block registry', () => {
   })
 
   test('a type without a scope, or in a reserved one, is refused', () => {
-    const named = (type: string) => ({ ...gauge, type }) as unknown as BlockDef<never>
+    const named = (type: string) =>
+      ({ ...gauge, type }) as unknown as BlockDef<never> & { api: number }
     expect(() => registerBlock(named('gauge'))).toThrow('needs a scope')
     expect(() => registerBlock(named('formercial/gauge'))).toThrow('reserved')
     expect(() => registerBlock(named('kick/gauge'))).toThrow('reserved')
+  })
+
+  test('a block built for another plugin API is refused at registration', () => {
+    // Mid-render is the wrong place to learn that a block wants a BlockCtx this
+    // build stopped offering: the names it would reach for are simply absent.
+    const aged = { ...gauge, type: 'myorg/aged', api: 0 } as unknown as BlockDef<never> & {
+      api: number
+    }
+    expect(() => registerBlock(aged)).toThrow('plugin API 0')
+    expect(blockDef('myorg/aged')).toBeUndefined()
   })
 
   test('a type nothing registered has nothing to draw it', () => {

@@ -4,6 +4,7 @@
 // so this file holds no Three.js import. Your `build` is handed the library.
 //
 //   defineActor({
+//     api: PLUGIN_API,
 //     kind: 'myorg/pipe',
 //     schema: z.strictObject({ kind: z.literal('myorg/pipe'), id: z.string(), … }),
 //     build: (a, ctx, three) => {
@@ -18,8 +19,9 @@
 // builds more than that: the budget is there to refuse a stage the browser
 // cannot draw, and a kind that under-declares is the one case it waves through.
 // Kinds need a scope: `myorg/pipe`, not `pipe`.
+import { PLUGIN_API } from '@/core/plugin-id'
 import { defineActor } from '@/player/stage3d/actors'
 
 export default []
 
-export { defineActor }
+export { defineActor, PLUGIN_API }

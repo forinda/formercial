@@ -7,7 +7,7 @@
 // which also means every actor draws with the one instance the stage uses.
 import type * as THREE from 'three'
 import type { z } from 'zod'
-import { checkPluginId } from '@/core/plugin-id'
+import { checkApi, checkPluginId } from '@/core/plugin-id'
 import { registerActorCost, registerActorSchema, type ActorCost } from '@/core/project/project'
 import type { BlockCtx } from '../blocks'
 import type { ActorState, Stage3d, StageState } from './timeline'
@@ -71,6 +71,12 @@ export function defineActor<S extends z.ZodObject>(spec: {
   schema: S
   build: ActorBuild
   /**
+   * The plugin API this actor was built against, as every contribution
+   * declares. A kind written for an older `BlockCtx` is refused here, at
+   * registration, rather than when a stage first tries to draw it.
+   */
+  api: number
+  /**
    * What one of these charges against the stage budget, in rough vertices: a
    * number, or a function of the actor when it depends on what it was given.
    * Left out, it pays the default, which is what a built-in box costs.
@@ -81,6 +87,7 @@ export function defineActor<S extends z.ZodObject>(spec: {
    */
   cost?: ActorCost
 }) {
+  checkApi('actor', spec.kind, spec.api)
   checkPluginId('actor kind', spec.kind)
   registerActorSchema(spec.schema)
   registerActorBuilder(spec.kind, spec.build)
