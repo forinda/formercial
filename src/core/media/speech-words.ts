@@ -17,6 +17,7 @@
  * none of this runs.
  */
 import type { Word } from '@/core/project/timeline'
+import { withSpans } from './caption-chunks'
 
 /**
  * The least of a word's share a run must still have for the word to start in
@@ -102,26 +103,32 @@ export function spreadOverSpeech(
       }
     }
   }
-  return words.map((text, i) => {
-    const share = (total * weights[i]) / all
-    // A word never begins in a pause, and it does not begin on the last
-    // sliver of a run either. The split between runs falls where the weights
-    // happen to land, so the word that straddles it would otherwise be given
-    // a few hundredths of a second before the speech stops — lit, in the
-    // caption, a whole pause before it is said. Under this much room it
-    // belongs to the run after the pause.
-    const room = run < speech.length ? speech[run].end - at : 0
-    if (run + 1 < speech.length && room < share * MIN_ROOM) {
-      run += 1
-      at = speech[run].start
-    }
-    const start = at
-    const opened = run
-    advance(share)
-    // A word whose share runs past the end of its run is not still being said
-    // across the pause: it ends where the speech does. The clock has already
-    // moved on to the next run, so the word after it opens there.
-    const end = run === opened ? at : speech[opened].end
-    return { text, start: Number(start.toFixed(3)), end: Number(end.toFixed(3)) }
-  })
+  // Spreading by length can run out of speech: a long word takes more than its
+  // run has left and the word after it is left with nothing, so every word is
+  // given a span it can be seen in afterwards.
+  return withSpans(
+    words.map((text, i) => {
+      const share = (total * weights[i]) / all
+      // A word never begins in a pause, and it does not begin on the last
+      // sliver of a run either. The split between runs falls where the weights
+      // happen to land, so the word that straddles it would otherwise be given
+      // a few hundredths of a second before the speech stops — lit, in the
+      // caption, a whole pause before it is said. Under this much room it
+      // belongs to the run after the pause.
+      const room = run < speech.length ? speech[run].end - at : 0
+      if (run + 1 < speech.length && room < share * MIN_ROOM) {
+        run += 1
+        at = speech[run].start
+      }
+      const start = at
+      const opened = run
+      advance(share)
+      // A word whose share runs past the end of its run is not still being said
+      // across the pause: it ends where the speech does. The clock has already
+      // moved on to the next run, so the word after it opens there.
+      const end = run === opened ? at : speech[opened].end
+      return { text, start: Number(start.toFixed(3)), end: Number(end.toFixed(3)) }
+    }),
+    { from: 0, to: Number((to - from).toFixed(3)) },
+  )
 }

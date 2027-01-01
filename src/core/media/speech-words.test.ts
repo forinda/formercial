@@ -170,3 +170,42 @@ describe('a word with room to open but not to finish', () => {
     expect(words[1].start).toBeGreaterThanOrEqual(5)
   })
 })
+
+describe('when a long word eats the speech the words after it need', () => {
+  test('the word after it still gets a span it can be seen in', () => {
+    // Reported on #275: a long word takes more than its run has left, and the
+    // word after it was left sitting on the end of the clip at 1.6 to 1.6 —
+    // lit for no time at all, so never lit. The long word gives some back.
+    const words = spreadOverSpeech(
+      ['a', 'encyclopaedia', 'a'],
+      [
+        { start: 0, end: 0.4 },
+        { start: 1, end: 1.6 },
+      ],
+      0,
+      1.6,
+    )!
+    for (const w of words) expect([w.text, w.end > w.start]).toEqual([w.text, true])
+    expect(words.at(-1)!.end).toBeCloseTo(1.6, 3)
+    // The room it gets comes off the long word, which has plenty: without
+    // that the two overlap and both are lit at once.
+    for (let i = 1; i < words.length; i++)
+      expect([i, words[i].start >= words[i - 1].end - 1e-6]).toEqual([i, true])
+  })
+
+  test('a word is never grown outside the clip to manage it', () => {
+    // 200 words across one second cannot all be shown for a visible span, and
+    // stretching them to one each used to push the first before the clip
+    // started and the last past its end.
+    const many = Array.from({ length: 200 }, (_, i) => `w${i}`)
+    const words = spreadOverSpeech(many, [{ start: 0, end: 1 }], 0, 1)!
+    expect(words[0].start).toBeGreaterThanOrEqual(0)
+    expect(words.at(-1)!.end).toBeLessThanOrEqual(1.001)
+    for (let i = 0; i < words.length; i++) {
+      // Not even briefly inverted: growing a word that has nowhere to grow
+      // into used to hand back a start later than its own end.
+      expect([i, words[i].end >= words[i].start]).toEqual([i, true])
+      if (i) expect([i, words[i].start >= words[i - 1].start - 1e-6]).toEqual([i, true])
+    }
+  })
+})

@@ -84,6 +84,85 @@ export function estimateWords(words: string[], start: number, end: number): Word
  * With the voice's word times, each piece shows while its words are said, and
  * carries their times.
  */
+/**
+ * How long a word stays lit past its own end, waiting for the next one.
+ *
+ * A synthetic voice leaves a few hundredths of a second between words — 13 to
+ * 52 milliseconds, measured across a line of edge-tts — and a highlight that
+ * went dark in each of those would blink its way through every caption. So a
+ * word holds until the next one starts.
+ *
+ * A pause is not one of those gaps. The silence detector calls a quarter of a
+ * second of quiet a pause, so past that the word stops when the speaker does
+ * and the caption lights nothing, rather than holding one word across the
+ * silence as though it were still being said.
+ */
+const BRIDGE = 0.25
+
+/**
+ * The shortest a word may be lit for, in seconds.
+ *
+ * Short enough to stay out of the way of real timings — a fast word is about
+ * a tenth of a second — and long enough to be seen at 30 frames a second.
+ */
+export const LEAST = 0.08
+
+/** Where the clip begins and ends, so no word is grown outside it. */
+type Bounds = { least?: number; from?: number; to?: number }
+
+/**
+ * The same words, each with a span long enough to be seen.
+ *
+ * Two different sources produce a word with no span at all. A recogniser
+ * sometimes reports one, most often the first word of a clip. And spreading a
+ * line across measured speech can run out of speech: a long word takes more
+ * than its run has left, and the word after it is left sitting on the end of
+ * the clip with nowhere to go.
+ *
+ * Either way a caption lights a word for the span between its two times, so a
+ * word with no span never lights. Room after it first, up to where the next
+ * word starts, since that is the direction a word runs; when there is none,
+ * room before it, down to the end of the word before.
+ */
+export function withSpans(
+  words: Word[],
+  { least = LEAST, from = -Infinity, to = Infinity }: Bounds = {},
+): Word[] {
+  const out = [...words]
+  const round = (t: number) => Number(t.toFixed(3))
+  for (let i = 0; i < out.length; i++) {
+    const { text, start, end } = out[i]
+    if (end - start >= least) continue
+    // Room after it first, up to where the next word starts, since that is the
+    // direction a word runs.
+    const ceiling = Math.min(out[i + 1]?.start ?? Infinity, to)
+    const grown = Math.min(Math.max(end, start + least), ceiling)
+    if (grown - start >= least) {
+      out[i] = { text, start: round(start), end: round(grown) }
+      continue
+    }
+    // Then room before it — which may mean taking it off the word before, as
+    // long as that word keeps a span of its own. A long word can overrun what
+    // its run has left and leave the word after it with nothing.
+    const before = out[i - 1]
+    const floor = Math.max(from, before ? before.start + least : -Infinity)
+    const moved = Math.max(floor, grown - least)
+    // Nowhere to take it from: more words than the speech can show, and they
+    // keep the order they have rather than spilling past the clip.
+    if (moved >= grown) continue
+    out[i] = { text, start: round(moved), end: round(grown) }
+    if (before && moved < before.end) out[i - 1] = { ...before, end: round(moved) }
+  }
+  return out
+}
+
+/** Whether a word is being said at `local`, has been, or has yet to be. */
+export function wordState(word: Word, nextStart: number, local: number): 'on' | 'said' | 'coming' {
+  const until = Math.min(nextStart, word.end + BRIDGE)
+  if (local >= until) return 'said'
+  return local >= word.start ? 'on' : 'coming'
+}
+
 export function captionChunks(
   text: string,
   seconds: number,

@@ -1,7 +1,7 @@
 // Draws a project at any time t. The editor's preview and the render page both
 // use this, so what you watch is what renders. Every frame follows from t:
 // no CSS transitions, timers or clocks.
-import { TWO_TALL_LINES, captionChunks } from '@/core/media/caption-chunks'
+import { TWO_TALL_LINES, captionChunks, wordState } from '@/core/media/caption-chunks'
 import { fontFaceCss } from '@/core/assets/fonts'
 import { FORMATS, shownIn, type Format, type Project, type Scene } from '@/core/project/project'
 import type { Timeline, TimelineScene } from '@/core/project/timeline'
@@ -387,14 +387,14 @@ export function createPlayer(
           at.clip?.words,
         ).find((c) => local < c.end)
       : undefined
-    // Lit word by word: each word from when it's said until the next one is.
+    // Lit word by word, from when a word is said until the next one is — but
+    // not across a pause: see wordState.
     const lit =
       piece?.words && project.captionStyle === 'words'
         ? piece.words
             .map((w, i, all) => {
-              const next = all[i + 1]?.start ?? piece.end
-              const cls = local >= w.start && local < next ? 'on' : local >= next ? 'said' : ''
-              return `<b class="${cls}">${esc(w.text)}</b>`
+              const state = wordState(w, all[i + 1]?.start ?? piece.end, local)
+              return `<b class="${state === 'coming' ? '' : state}">${esc(w.text)}</b>`
             })
             .join(' ')
         : undefined
