@@ -40,7 +40,8 @@
     "release": "node scripts/release.mjs",
     "release:dry": "node scripts/release.mjs --dry-run",
     "pack:check": "node scripts/pack-check.mjs",
-    "build:headless": "vite build --config vite.render.config.ts && vite build --config vite.headless.config.ts"
+    "build:headless": "vite build --config vite.render.config.ts && vite build --config vite.headless.config.ts",
+    "pack:headless": "pnpm build:headless && node scripts/pack-headless.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

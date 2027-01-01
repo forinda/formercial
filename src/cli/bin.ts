@@ -10,6 +10,8 @@
 //
 // What is not here is what needs the app: history, rollback, name, preview and
 // the MCP server. Clone the repo for those, which the error below says.
+import { realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { commands } from './commands'
 
@@ -91,8 +93,24 @@ export async function run(argv: string[], log = console.log): Promise<number> {
   }
 }
 
-// Only when run, not when imported by the test beside this file.
-if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
+/**
+ * Whether this file is what was run, rather than imported by the test beside it.
+ *
+ * Through the real path: installed from npm, what runs is node_modules/.bin
+ * /formercial, a symbolic link to this file, so comparing the two paths as
+ * given says no and the bin does nothing at all.
+ */
+const wasRun = () => {
+  const argv = process.argv[1]
+  if (!argv) return false
+  try {
+    return realpathSync(argv) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return false
+  }
+}
+
+if (wasRun()) {
   try {
     process.exitCode = await run(process.argv.slice(2))
   } catch (err) {

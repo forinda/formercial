@@ -10,6 +10,9 @@
  *   node scripts/pack-check.mjs        # fail if the tarball holds anything it shouldn't
  */
 import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { OUT } from './pack-headless.mjs'
 
 /** Nothing matching these may leave the machine. */
 export const FORBIDDEN = [
@@ -42,14 +45,39 @@ export function packedFiles(cwd = process.cwd()) {
   return pkg.files.map((f) => f.path)
 }
 
+/** What the published package must carry, and nothing less. */
+export function missing(files, manifest) {
+  const out = []
+  for (const needed of ['headless/bin.js', 'render/player.js', 'package.json'])
+    if (!files.includes(needed)) out.push(`${needed} is not in the tarball`)
+  const deps = Object.keys(manifest.dependencies ?? {}).toSorted()
+  if (deps.join(',') !== 'three,zod')
+    out.push(`dependencies are ${deps.join(', ') || 'none'} — the renderer needs three and zod`)
+  if (manifest.bin?.formercial !== 'headless/bin.js')
+    out.push('bin.formercial is not headless/bin.js')
+  return out
+}
+
 if (import.meta.filename === process.argv[1]) {
-  const files = packedFiles()
+  // The published package is generated beside the repository, not out of it:
+  // scripts/pack-headless.mjs says why. This checks what would actually ship.
+  const cwd = process.argv[2] ?? OUT
+  if (!existsSync(join(cwd, 'package.json'))) {
+    console.error(`${cwd} is not built — run pnpm pack:headless first.`)
+    process.exit(1)
+  }
+  const files = packedFiles(cwd)
+  const manifest = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'))
   const bad = offenders(files)
+  const gaps = missing(files, manifest)
   if (bad.length) {
     console.error(`npm pack would publish ${bad.length} file(s) it must not:\n`)
     for (const { path, why } of bad) console.error(`  ${path}  — ${why}`)
-    console.error('\nFix the `files` allowlist in package.json; a .gitignore entry will not do it.')
+  }
+  for (const gap of gaps) console.error(`  ${gap}`)
+  if (bad.length || gaps.length) {
+    console.error('\nFix the generated package (scripts/pack-headless.mjs).')
     process.exit(1)
   }
-  console.log(`npm pack: ${files.length} file(s), nothing forbidden.`)
+  console.log(`npm pack: ${files.length} file(s), nothing forbidden, three and zod only.`)
 }
