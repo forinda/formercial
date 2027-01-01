@@ -259,6 +259,23 @@ The layout is a spring run of fixed length from a fixed start, so the same graph
 
 Hand-placing a dozen nodes takes an afternoon, and the afternoon starts again the moment someone adds a service. This is the part of the block worth having.
 
+### A sound that comes from where the thing is
+
+A scene's sounds take a `pan`, and in a 3D scene an actor's name is enough:
+
+```json
+"sounds": [{ "file": "media/thud.mp3", "at": 2.4, "from": "ball" }]
+```
+
+The sound is placed where that actor is on screen at the moment it plays —
+measured along the camera's own right, so a camera looking down the x axis
+doesn't put everything in the middle, and clipped at the edges of the frame.
+A tall frame is narrower, so the same actor sits further out in it.
+
+It is worked out once, when the timeline is resolved, because the audio is
+built before any frame is drawn. A name nobody used leaves the `pan` as
+written.
+
 ### A race
 
 "Postgres pulls ahead while the others fall behind" is the comparison shot, and the one that does most of the persuading in a technical video. Written out by hand it's a dozen moves whose timings have to be kept in step; written as a `race` it's the three things that actually differ:
