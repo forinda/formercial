@@ -106,7 +106,10 @@ export function publishArgs(name: string, dryRun: boolean): string[] {
     // Publishing runs nothing; there is nothing in a placeholder to run.
     '--ignore-scripts',
     ...registryArgs(name),
-    ...(dryRun ? ['--dry-run'] : []),
+    // Said either way, never left to the environment: npm reads dry-run from
+    // npm_config_dry_run too, so omitting the flag for a real run can leave
+    // npm in dry-run mode while this command reports the name as reserved.
+    dryRun ? '--dry-run' : '--dry-run=false',
   ]
 }
 

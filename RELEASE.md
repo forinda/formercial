@@ -56,4 +56,10 @@ The name and the licence come from `package.json`, not from the command.
 
 Then, on npmjs.com: the package → **Settings** → **Trusted publisher** →
 GitHub Actions, repository `forinda/formercial`, workflow `publish.yml`,
-environment `npm`. Once that is set, the `NPM_TOKEN` secret can go away.
+environment `npm`.
+
+Only then can `NPM_TOKEN` go away, and only because the publish job installs an
+npm that can use a trusted publisher. Node 22 bundles npm 10, which cannot:
+npm learned OIDC in 11.5.1, and the job pins 12.2.3. Removing the secret while
+the job still runs the bundled npm leaves a release with no way to publish at
+all — the pin has to be in place first.

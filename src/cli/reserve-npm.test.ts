@@ -130,6 +130,11 @@ describe('reserving a name on npm', () => {
     ).rejects.toThrow(/already on npm/)
   })
 
+  test('says dry-run either way, so an inherited npm_config_dry_run cannot lie', () => {
+    expect(publishArgs('formercial', false)).toContain('--dry-run=false')
+    expect(publishArgs('formercial', true)).toContain('--dry-run')
+  })
+
   test('a dry run says so, and npm is told to publish nothing', async () => {
     const sent: string[][] = []
     const log: string[] = []

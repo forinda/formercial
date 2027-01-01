@@ -105,6 +105,12 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
+      # Node 22 bundles npm 10, which cannot publish with a trusted publisher:
+      # npm learned OIDC in 11.5.1. Until this step is here the NPM_TOKEN below
+      # is the only way to publish at all, so it has to land before the token
+      # is taken away, not after (RELEASE.md says the same).
+      - name: npm that can use a trusted publisher
+        run: npm install -g npm@12.2.3
       # A tag, never a branch or a dispatch: a release is the only thing that
       # publishes, and a dispatch is a dry run whatever its input says.
       # ./ and not a bare path: an unmatched glob reaches npm as written, and
