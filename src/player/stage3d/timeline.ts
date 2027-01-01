@@ -6,6 +6,7 @@ import { Stage3dCameraSchema, type Block, type Project } from '@/core/project/pr
 export type Stage3d = Extract<Block, { type: 'stage3d' }>
 type Vec3 = [number, number, number]
 type Action = Stage3d['timeline'][number]
+type Race = Stage3d['races'][number]
 
 export interface ClipState {
   name: string
@@ -67,13 +68,156 @@ const ordered = (timeline: Action[]) =>
     .sort((x, y) => x.a.at - y.a.at || x.i - y.i)
     .map((x) => x.a)
 
+/**
+ * A race, as the actions anyone could have written by hand.
+ *
+ * Sugar and nothing else: the engine never learns about races, so how a frame
+ * is worked out does not change. What the sugar buys is that the timings stay
+ * in step — a dozen hand-keyed moves drift the moment one duration is edited.
+ *
+ * What makes it read as a race rather than three things sliding is the
+ * secondary motion, which is why it is here and not left to the author: each
+ * runner sets off a little after the one before, leans into the run and
+ * straightens at the finish, and anyone who drops out falls on the square of
+ * the time while tipping over.
+ */
+export function raceActions(race: Race, actors: Stage3d['actors']): Action[] {
+  const axis = { x: 0, y: 1, z: 2 }[race.axis]
+  const where = new Map(actors.map((a) => [a.id, a.position]))
+  const actorsById = new Map(actors.map((a) => [a.id, a]))
+  const out: Action[] = []
+  // The lead runner, by where they end up along the axis. Ties go to the first
+  // named, which is the one an author lists first for a reason.
+  const lead = race.runners.reduce((best, r) => (r.to > best.to ? r : best), race.runners[0]!)
+
+  race.runners.forEach((runner, i) => {
+    const start = race.at + i * race.stagger
+    const seconds = Math.max(0, race.at + race.seconds - start)
+    const home = where.get(runner.actor) ?? ([0, 0, 0] as Vec3)
+    const from: Vec3 = [...home]
+    if (runner.from !== undefined) from[axis] = runner.from
+    const to: Vec3 = [...from]
+    to[axis] = runner.to
+
+    // Where it starts, when that is not where the actor was placed. Set in no
+    // time at the race's own start, so the field lines up before it goes.
+    if (runner.from !== undefined)
+      out.push({ ...BLANK, at: race.at, actor: runner.actor, seconds: 0, move: from })
+
+    out.push({
+      ...BLANK,
+      at: start,
+      actor: runner.actor,
+      seconds,
+      ease: runner.ease,
+      move: to,
+      // Facing is the author's business here: these are logos and shapes as
+      // often as people, and a logo that turns to face its direction of travel
+      // is a logo seen edge-on.
+      face: false,
+    })
+
+    if (race.bank !== 0) {
+      // Into the lean over the first third, out of it over the last third: a
+      // body leaning into a run, and standing up as it finishes.
+      const lean = runner.to >= from[axis] ? race.bank : -race.bank
+      const third = seconds / 3
+      out.push({ ...BLANK, at: start, actor: runner.actor, seconds: third, roll: lean })
+      out.push({
+        ...BLANK,
+        at: start + seconds - third,
+        actor: runner.actor,
+        seconds: third,
+        roll: 0,
+      })
+    }
+
+    if (runner.fall) {
+      // Down over the back half, and tipping as it goes. `drop` is the square
+      // of the time, which is what falling does.
+      //
+      // Where it lands is worked out from the actor's own size, not from zero:
+      // a box placed at half its height is standing on the ground already, and
+      // dropping it to zero buries it to the waist. On its side it rests on
+      // whatever is now underneath, which for a tipped actor is half its depth.
+      const half = seconds / 2
+      const floor: Vec3 = [...to]
+      floor[1] = Math.min(from[1], restingOnItsSide(actorsById.get(runner.actor)) ?? from[1])
+      out.push({
+        ...BLANK,
+        at: start + half,
+        actor: runner.actor,
+        seconds: half,
+        ease: 'drop',
+        move: floor,
+        face: false,
+      })
+      out.push({
+        ...BLANK,
+        at: start + half,
+        actor: runner.actor,
+        seconds: half,
+        ease: 'drop',
+        tilt: -TIPPED,
+      })
+    }
+  })
+
+  if (race.follow) {
+    const home = where.get(lead.actor) ?? ([0, 0, 0] as Vec3)
+    const target: Vec3 = [...home]
+    target[axis] = lead.to
+    out.push({ ...BLANK, at: race.at, actor: 'camera', seconds: race.seconds, target })
+  }
+  return out
+}
+
+/** Degrees a runner who drops out tips over by: on its face, not flat. */
+const TIPPED = 80
+
+/**
+ * How high the middle of an actor sits once it has gone over on its side, or
+ * undefined for a shape whose size the project does not state.
+ *
+ * Only the kinds that carry their own measurements can answer. A person, a
+ * building and a model are placed with their origin on the ground, so they do
+ * not sink at all when they go over, and `undefined` leaves them where they
+ * are — for them the fall is the tipping.
+ */
+function restingOnItsSide(actor: Stage3d['actors'][number] | undefined): number | undefined {
+  if (!actor) return undefined
+  const scale = typeof actor.scale === 'number' ? actor.scale : actor.scale[1]
+  const half =
+    actor.kind === 'box'
+      ? Math.min(actor.size[1], actor.size[2]) / 2
+      : actor.kind === 'sphere' || actor.kind === 'disc'
+        ? actor.radius
+        : actor.kind === 'cylinder' || actor.kind === 'cone'
+          ? actor.radius
+          : undefined
+  return half === undefined ? undefined : half * scale
+}
+
+/** The fields every action carries, so each one above names only what it sets. */
+const BLANK = { at: 0, actor: '', seconds: 0, ease: 'inout' } as const
+
+/** A block's timeline with its races written out into it. */
+export const withRaces = (b: Pick<Stage3d, 'actors' | 'timeline'> & { races?: Race[] }): Action[] =>
+  b.races?.length
+    ? [...b.timeline, ...b.races.flatMap((r) => raceActions(r, b.actors))]
+    : b.timeline
+
 /** Seconds until the last thing in the timeline has finished. */
-export function stage3dLength(b: Pick<Stage3d, 'timeline'>): number {
-  return Math.max(0, ...b.timeline.map((a) => a.at + a.seconds))
+export function stage3dLength(
+  b: Pick<Stage3d, 'actors' | 'timeline'> & { races?: Race[] },
+): number {
+  return Math.max(0, ...withRaces(b).map((a) => a.at + a.seconds))
 }
 
 /** A wrong name in a timeline does nothing silently otherwise, so say which one. */
-export function stageProblems(b: Pick<Stage3d, 'actors' | 'timeline'>): string[] {
+export function stageProblems(
+  b: Pick<Stage3d, 'actors' | 'timeline'> & { races?: Race[] },
+): string[] {
   const ids = new Set<string>()
   const problems: string[] = []
   for (const actor of b.actors) {
@@ -91,6 +235,10 @@ export function stageProblems(b: Pick<Stage3d, 'actors' | 'timeline'>): string[]
   for (const a of b.timeline) {
     if (a.actor !== 'camera' && !ids.has(a.actor)) problems.push(`no actor called "${a.actor}"`)
   }
+  // A runner nobody placed is the same silent nothing, said in the same words.
+  for (const race of b.races ?? [])
+    for (const r of race.runners)
+      if (!ids.has(r.actor)) problems.push(`no actor called "${r.actor}"`)
   return problems
 }
 
@@ -139,8 +287,11 @@ const DEFAULT_CAMERA = Stage3dCameraSchema.parse({})
 export const cameraOf = (b: Pick<Stage3d, 'camera'>) =>
   b.camera === 'continue' ? DEFAULT_CAMERA : b.camera
 
-export function stageAt(b: Pick<Stage3d, 'actors' | 'timeline' | 'camera'>, t: number): StageState {
-  const actions = ordered(b.timeline)
+export function stageAt(
+  b: Pick<Stage3d, 'actors' | 'timeline' | 'camera'> & { races?: Race[] },
+  t: number,
+): StageState {
+  const actions = ordered(withRaces(b))
   const actors = new Map<string, ActorState>()
   for (const actor of b.actors) {
     const person = actor.kind === 'person'

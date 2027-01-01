@@ -130,7 +130,7 @@ Nothing in a flow actually moves — the tube stays put and the pattern on it is
 | `at` | When it starts, in seconds |
 | `actor` | An actor's `id`, or `camera` |
 | `seconds` | How long it takes. Leave it out for an instant change |
-| `ease` | `linear`, `in`, `out` or `inout` |
+| `ease` | `linear`, `in`, `out`, `inout`, `softOut`, `back`, `spring` or `drop` |
 | `move` | Go to this position |
 | `rotate`, `tilt`, `roll` | Turn, tip or lean to this many degrees |
 | `scale` | Grow to this size: one number, or `[x, y, z]` |
@@ -142,7 +142,34 @@ Nothing in a flow actually moves — the tube stays put and the pattern on it is
 | `face` | `false` keeps a moving actor facing the way it was |
 | `target`, `size`, `fov` | For the camera: what it looks at, and how much fits |
 
+`back` and `spring` overshoot and come back, which is what makes an arrival read as having weight behind it rather than sliding into place. `drop` is a fall: distance goes with the square of the time.
+
 A person's clips are `walk`, `stand` and `dance`. A walk's speed matches the move, so the feet keep pace with the ground. A clip with `seconds` stops when they're up, and one without keeps playing. A model's clips are whatever its file holds, and if you ask for one it doesn't have, the error lists the ones it does.
+
+### A race
+
+"Postgres pulls ahead while the others fall behind" is the comparison shot, and the one that does most of the persuading in a technical video. Written out by hand it's a dozen moves whose timings have to be kept in step; written as a `race` it's the three things that actually differ:
+
+```json
+{
+  "races": [
+    {
+      "at": 0.5,
+      "seconds": 4,
+      "follow": true,
+      "runners": [
+        { "actor": "pg", "to": 8 },
+        { "actor": "my", "to": 3 },
+        { "actor": "sq", "to": -1, "fall": true }
+      ]
+    }
+  ]
+}
+```
+
+Each runner goes to `to` along `axis` (`x` by default) and keeps its other two axes. They leave the line `stagger` seconds apart, lean `bank` degrees into the run and stand up at the finish, and anyone with `"fall": true` drops to the floor over the back half, tipping as they go. `follow` eases the camera to whoever finishes furthest along. Give a runner `from` to line the field up before it goes.
+
+It's sugar: a race expands into the same actions you could have written in `timeline`, so nothing about how a frame is worked out changes. Use `ease` per runner — `out` by default — to say how each one spends its effort: `in` is a slow starter, `back` arrives with weight.
 
 ## Camera
 

@@ -292,6 +292,7 @@ const BLANK: { [T in Block['type']]: Extract<Block, { type: T }> } = {
       { at: 0, actor: 'amina', seconds: 4, ease: 'linear', move: [2, 0, 1] },
       { at: 4, actor: 'amina', seconds: 0, ease: 'inout', clip: 'dance' },
     ],
+    races: [],
   },
   end: {
     type: 'end',

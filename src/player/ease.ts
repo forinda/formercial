@@ -9,7 +9,7 @@ export const clamp = (x: number) => Math.min(1, Math.max(0, x))
  * without someone writing another polynomial by hand. The 3D side's action
  * schema names a subset of these; the names below are the whole vocabulary.
  */
-export type Ease = 'linear' | 'in' | 'out' | 'inout' | 'softOut' | 'back' | 'spring'
+export type Ease = 'linear' | 'in' | 'out' | 'inout' | 'softOut' | 'back' | 'spring' | 'drop'
 
 /**
  * Each takes 0..1 and returns the eased fraction. `back` and `spring`
@@ -28,6 +28,9 @@ export const EASES: Record<Ease, (x: number) => number> = {
   softOut: (x) => 1 - (1 - x) ** 2,
   // Overshoots about 10 % and comes back: an arrival with weight behind it.
   back: (x) => 1 + 2.70158 * (x - 1) ** 3 + 1.70158 * (x - 1) ** 2,
+  // What falling does: distance goes with the square of the time. Anything
+  // gentler reads as floating, and `in` (a cube) reads as being pulled down.
+  drop: (x) => x * x,
   // Overshoots and rings down to rest. Pinned at both ends, because the decay
   // alone does not quite reach 1 and a block that stops 2 % short of its place
   // is a bug you only see at the end of the move.

@@ -454,13 +454,31 @@ const ActorSchema = z.lazy(() => {
   sealed = true
   return z.discriminatedUnion('kind', ACTOR_VARIANTS as never)
 }) as z.ZodType<z.output<typeof BUILT_IN_ACTORS>, z.input<typeof BUILT_IN_ACTORS>>
+/** Every curve the player can ease with; the names are `src/player/ease.ts`'s. */
+export const EASE_NAMES = z.enum([
+  'linear',
+  'in',
+  'out',
+  'inout',
+  'softOut',
+  'back',
+  'spring',
+  'drop',
+])
+
 const Stage3dActionSchema = z.strictObject({
   /** Seconds into the block. */
   at: z.number().min(0),
   /** An actor's id, or "camera". */
   actor: z.string().min(1),
   seconds: z.number().min(0).default(0),
-  ease: z.enum(['linear', 'in', 'out', 'inout']).default('inout'),
+  /**
+   * The whole easing vocabulary, not a subset of it. `back` and `spring`
+   * overshoot, which is what makes an arrival read as effort rather than a
+   * slide, and `drop` is the one a fall needs: distance goes with the square
+   * of the time, so anything gentler reads as floating.
+   */
+  ease: EASE_NAMES.default('inout'),
   /** Go here over `seconds`. A person walks there, facing the way they go. */
   move: vec3.optional(),
   /** Turn to this many degrees. */
@@ -528,6 +546,52 @@ export const ProjectPluginsSchema = z.array(
   }),
 )
 export const Stage3dTimelineSchema = z.array(Stage3dActionSchema).max(5000)
+
+/**
+ * A comparison shot: these actors, these finishing places, this long.
+ *
+ * The picture is "Postgres pulls ahead while the others fall behind", and it is
+ * the shot that does most of the persuading in a technical video. Written as
+ * ordinary actions it is a dozen hand-keyed moves whose timings have to be kept
+ * in step by hand; written here it is the three things that actually differ.
+ *
+ * It is sugar, not an engine: it expands into the same actions anyone could
+ * write, so nothing about how a frame is worked out changes.
+ */
+export const Stage3dRaceSchema = z.strictObject({
+  /** Seconds into the block. */
+  at: z.number().min(0),
+  seconds: positive.max(600),
+  /** Which way they run. */
+  axis: z.enum(['x', 'y', 'z']).default('x'),
+  /**
+   * Seconds between one runner setting off and the next, in the order given.
+   *
+   * A field leaving the line together reads as a chart; a field leaving it
+   * raggedly reads as a race.
+   */
+  stagger: z.number().min(0).max(10).default(0.12),
+  /** Degrees of lean into the run, taken up at the start and given back at the end. */
+  bank: z.number().min(-45).max(45).default(6),
+  /** The camera follows whoever finishes furthest along. */
+  follow: z.boolean().default(false),
+  runners: z
+    .array(
+      z.strictObject({
+        actor: z.string().min(1),
+        /** Where it finishes, along `axis`. */
+        to: z.number(),
+        /** Where it starts, if not where it already is. */
+        from: z.number().optional(),
+        ease: EASE_NAMES.default('out'),
+        /** It drops out: falls to the ground as it slows, and tips as it goes. */
+        fall: z.boolean().default(false),
+      }),
+    )
+    .min(2)
+    .max(20),
+})
+export const Stage3dRacesSchema = z.array(Stage3dRaceSchema).max(20)
 /**
  * Where a 3D scene's camera starts, or `"continue"` to begin where the previous
  * 3D scene's camera finished.
@@ -918,6 +982,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     world: Stage3dWorldSchema.prefault({}),
     actors: Stage3dActorsSchema,
     timeline: Stage3dTimelineSchema.default([]),
+    races: Stage3dRacesSchema.default([]),
   }),
 ])
 
