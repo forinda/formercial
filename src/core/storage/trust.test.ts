@@ -101,4 +101,41 @@ describe('what a trust decision is about', () => {
     // decision stands, and the next one is described properly.
     expect((await t.standing('demo', twoScenes)).map((p) => p.standing)).toEqual(['new', 'new'])
   })
+
+  test("a plugin's part covers what the plugin is pointed at, not only its code", async () => {
+    const withPlugin = parseProject({
+      ...starterProject('P'),
+      plugins: [
+        { use: 'myorg/g', api: 1, script: 'export function mount(b){ fetch(b.props.url) }' },
+      ],
+      scenes: [
+        {
+          id: 's',
+          kind: 'blocks',
+          caption: '',
+          blocks: [{ type: 'plugin', use: 'myorg/g', props: { url: '//here' } }],
+        },
+      ],
+    })
+    const file = join(mkdtempSync(join(tmpdir(), 'formercial-trust-')), 'trust.json')
+    const t = createTrust({ file, workspace: '/w' })
+    await t.set('demo', withPlugin, true)
+    expect((await t.standing('demo', withPlugin)).map((p) => p.standing)).toEqual(['trusted'])
+
+    // Same script, pointed somewhere else. The project needs trusting again,
+    // and the part has to say so: a banner reading "unchanged" beside a
+    // project that is no longer trusted tells the reader the opposite of
+    // what happened.
+    const elsewhere = parseProject({
+      ...withPlugin,
+      scenes: [
+        {
+          ...withPlugin.scenes[0]!,
+          blocks: [{ type: 'plugin', use: 'myorg/g', props: { url: '//elsewhere' } }],
+        },
+      ],
+    })
+    expect(await t.isTrusted('demo', elsewhere)).toBe(false)
+    expect((await t.standing('demo', elsewhere)).map((p) => p.standing)).toEqual(['changed'])
+  })
 })

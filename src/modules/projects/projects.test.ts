@@ -227,6 +227,9 @@ describe('projects api', () => {
     await pull(customProject())
     const before = (await http.get('/api/v1/projects/demo/trust').expect(200)).body
     expect(before.trusted).toBe(false)
+    // The version the list describes, so the editor can refuse to offer the
+    // button against code the reader is not looking at.
+    expect(before.version).toBe((await http.get('/api/v1/projects/demo')).body.version)
     expect(before.parts).toEqual([
       expect.objectContaining({ kind: 'scene', standing: 'new', lines: expect.any(Number) }),
     ])

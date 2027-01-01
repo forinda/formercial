@@ -106,11 +106,25 @@ export function codeParts(project: Project): CodePart[] {
         ]
       : [],
   )
+  // A plugin's part covers the blocks that use it, exactly as the project
+  // hash does. A plugin whose author wrote `fetch(b.props.url)` is doing what
+  // it was trusted to do, and changing that url changes where trusted code
+  // reaches — so leaving the props out would untrust the project while every
+  // part still read "trusted", which tells the reader the opposite of what
+  // happened.
+  const usesOf = (use: string) =>
+    project.scenes.flatMap((s) =>
+      s.kind === 'blocks'
+        ? s.blocks
+            .filter((b) => b.type === 'plugin' && (b as { use: string }).use === use)
+            .map((b) => [s.id, (b as { props: unknown }).props])
+        : [],
+    )
   const plugins = (project.plugins ?? []).map((p) => ({
     kind: 'plugin' as const,
     id: p.use,
     lines: count(p.script),
-    hash: digest(p.use, p.api, p.script),
+    hash: digest(p.use, p.api, p.script, usesOf(p.use)),
   }))
   return [...scenes, ...plugins]
 }

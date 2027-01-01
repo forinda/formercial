@@ -101,8 +101,13 @@ export class ProjectsController {
    */
   @Get('/:slug/trust')
   async trustStanding(ctx: RequestContext) {
-    const { project } = await this.ws.read(ctx.params.slug)
+    const { project, version } = await this.ws.read(ctx.params.slug)
     return {
+      // The version this list describes, from the same read. A decision is
+      // posted against a version, and the reader has to be told about that
+      // same one: a list describing code they are no longer looking at is
+      // worse than no list.
+      version,
       trusted: await this.trust.isTrusted(ctx.params.slug, project),
       parts: await this.trust.standing(ctx.params.slug, project),
     }
