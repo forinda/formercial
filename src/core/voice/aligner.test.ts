@@ -158,3 +158,36 @@ describe('stretches the recogniser did not hear at all', () => {
     expect(words[2].end).toBeCloseTo(2, 3)
   })
 })
+
+describe('a first word the clip starts on top of', () => {
+  test('it survives the trim instead of collapsing back onto zero', () => {
+    // The recogniser can give the first word no length and start the second
+    // at the same instant. The repair gave the first word room in front of
+    // the clip — the only free room there was — and clamping to the clip then
+    // put it straight back to 0.000-0.000, invisible, and cached that way.
+    const words = shiftInto(
+      timesFromHeard(
+        ['first', 'half', 'of'],
+        heard(['first', 0, 0], ['half', 0, 0.1], ['of', 0.1, 0.3]),
+        1,
+      )!,
+      0,
+      1,
+    )
+    for (const w of words) expect([w.text, w.end > w.start]).toEqual([w.text, true])
+    expect(words[0].start).toBe(0)
+  })
+
+  test('the same when the trim starts exactly on the first word', () => {
+    const words = shiftInto(
+      timesFromHeard(
+        ['first', 'half', 'of', 'it'],
+        heard(['First', 0.62, 0.62], ['half', 0.62, 0.72], ['of', 0.72, 0.9], ['it', 0.9, 1.1]),
+        1.5,
+      )!,
+      0.62,
+      1,
+    )
+    for (const w of words) expect([w.text, w.end > w.start]).toEqual([w.text, true])
+  })
+})

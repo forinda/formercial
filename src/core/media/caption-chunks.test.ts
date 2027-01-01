@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { alignWords, captionChunks, estimateWords, wordState } from './caption-chunks'
+import { alignWords, captionChunks, estimateWords, withSpans, wordState } from './caption-chunks'
 
 describe('captionChunks', () => {
   test('a short caption stays whole, for all its time', () => {
@@ -145,5 +145,25 @@ describe('what is lit while a word is said', () => {
   test('a word is still lit for its own span', () => {
     expect(wordState(word, 5, 1.0)).toBe('on')
     expect(wordState(word, 5, 0.5)).toBe('coming')
+  })
+})
+
+describe('a word with nothing behind it to take room from', () => {
+  test('it takes room off the word after instead', () => {
+    // At the very start of a clip there is nothing in front to borrow, so
+    // without this the word stays at zero seconds long and never lights.
+    const words = withSpans(
+      [
+        { text: 'first', start: 0, end: 0 },
+        { text: 'half', start: 0, end: 0.1 },
+        { text: 'of', start: 0.1, end: 0.3 },
+      ],
+      { from: 0, to: 1 },
+    )
+    for (const w of words) expect([w.text, w.end > w.start]).toEqual([w.text, true])
+    expect(words[0].start).toBe(0)
+    // Neither is pushed outside the clip, and they stay in order.
+    for (let i = 1; i < words.length; i++)
+      expect([i, words[i].start >= words[i - 1].start]).toEqual([i, true])
   })
 })

@@ -147,11 +147,22 @@ export function withSpans(
     const before = out[i - 1]
     const floor = Math.max(from, before ? before.start + least : -Infinity)
     const moved = Math.max(floor, grown - least)
-    // Nowhere to take it from: more words than the speech can show, and they
-    // keep the order they have rather than spilling past the clip.
-    if (moved >= grown) continue
-    out[i] = { text, start: round(moved), end: round(grown) }
-    if (before && moved < before.end) out[i - 1] = { ...before, end: round(moved) }
+    if (moved < grown) {
+      out[i] = { text, start: round(moved), end: round(grown) }
+      if (before && moved < before.end) out[i - 1] = { ...before, end: round(moved) }
+      continue
+    }
+    // Last, room off the word after. A word at the very start of a clip has
+    // nothing behind it to take from: the aligner's first word and the one
+    // after it can both begin at the same instant, and clamping to the clip
+    // put the first back on zero seconds however much the passes above gave
+    // it. Half of what the next word has, at most a full span, so both end up
+    // visible rather than one of them invisible.
+    const after = out[i + 1]
+    if (!after || after.end <= start) continue
+    const give = Math.min(least, (after.end - start) / 2)
+    out[i] = { text, start: round(start), end: round(start + give) }
+    out[i + 1] = { ...after, start: round(start + give) }
   }
   return out
 }
