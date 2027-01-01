@@ -78,7 +78,12 @@ function common(a: string[], b: string[]): [number, number][] {
  * around them — a short interpolation between two known points, which is a
  * far smaller guess than timing the whole line.
  */
-export function timesFromHeard(script: string[], heard: Word[]): Word[] | undefined {
+export function timesFromHeard(
+  script: string[],
+  heard: Word[],
+  /** How long the audio is, so words past the last one heard have somewhere to go. */
+  seconds?: number,
+): Word[] | undefined {
   if (!script.length) return []
   const pairs = common(
     script.map(norm),
@@ -106,8 +111,16 @@ export function timesFromHeard(script: string[], heard: Word[]): Word[] | undefi
     }
     let to = at
     while (to < script.length && !out[to]) to++
-    const from = at > 0 ? out[at - 1].end : first.start
-    const until = to < script.length ? out[to].start : last.end
+    // At the two ends, the bound is the audio itself, not the first or last
+    // word that matched. Using those gave a stretch before the first match
+    // both bounds at once — every word in it zero seconds long, and a word
+    // with no span never lights. Giving each a minimum afterwards does not
+    // rescue it either: one word can take the room before the match, and the
+    // second has nowhere left to go. The recogniser heard nothing there, but
+    // the script says words were said, so they were said in the audio either
+    // side of what it did hear.
+    const from = at > 0 ? out[at - 1].end : 0
+    const until = to < script.length ? out[to].start : (seconds ?? last.end)
     const span = Math.max(0, until - from)
     const each = span / (to - at)
     for (let k = at; k < to; k++)

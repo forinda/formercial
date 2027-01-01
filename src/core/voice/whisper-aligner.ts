@@ -188,6 +188,7 @@ export const whisperAligner: Aligner = {
       return undefined
     }
     if (!heard.length) return undefined
-    return timesFromHeard(script, heard)
+    // f32 samples: four bytes each, one channel, at the rate we asked for.
+    return timesFromHeard(script, heard, audio.length / 4 / RATE)
   },
 }

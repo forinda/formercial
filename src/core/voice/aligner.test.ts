@@ -128,3 +128,33 @@ describe('words the clip edges would otherwise swallow', () => {
     }
   })
 })
+
+describe('stretches the recogniser did not hear at all', () => {
+  const heard3 = heard(['the', 2, 2.3], ['quick', 2.3, 2.6], ['fox', 2.6, 2.9])
+
+  test('several words before the first match are spread over the audio before it', () => {
+    // Giving each word a minimum span does not rescue this on its own: the
+    // first word takes the room before the match and the second has nowhere
+    // left, so it came back at 2.000-2.000 and never lit. Three of them left
+    // two such words.
+    const words = timesFromHeard(['oh', 'well', 'the', 'quick', 'fox'], heard3, 3.5)!
+    for (const w of words) expect([w.text, w.end > w.start]).toEqual([w.text, true])
+    expect(words[0].start).toBeCloseTo(0, 3)
+    expect(words[1].end).toBeCloseTo(2, 3)
+  })
+
+  test('several words after the last match are spread over the audio after it', () => {
+    const words = timesFromHeard(['the', 'quick', 'fox', 'jumps', 'over'], heard3, 3.5)!
+    for (const w of words) expect([w.text, w.end > w.start]).toEqual([w.text, true])
+    expect(words.at(-1)!.end).toBeCloseTo(3.5, 3)
+    // And the last word it did hear keeps its own time, rather than being cut
+    // short to make room for them.
+    expect(words[2].end).toBeCloseTo(2.9, 3)
+  })
+
+  test('a longer stretch is still shared out evenly', () => {
+    const words = timesFromHeard(['a', 'b', 'c', 'the', 'quick', 'fox'], heard3, 3.5)!
+    for (const w of words) expect([w.text, w.end > w.start]).toEqual([w.text, true])
+    expect(words[2].end).toBeCloseTo(2, 3)
+  })
+})
