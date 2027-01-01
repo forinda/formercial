@@ -23,7 +23,7 @@ Either way, the tools in the next table have to be on the machine, and none of t
 |---|---|---|
 | Node 22+ and pnpm | Runs the app | [nodejs.org](https://nodejs.org), then `npm i -g pnpm` |
 | ffmpeg and ffprobe | Encodes the video, reads clip lengths | `apt install ffmpeg`, `brew install ffmpeg`, or [ffmpeg.org](https://ffmpeg.org) |
-| Chromium | Draws each frame of a render | `npx playwright install chromium-headless-shell`, or set [`CHROME`](../reference/configuration#environment-variables) |
+| Chromium | Draws each frame of a render | `npx playwright install chromium-headless-shell`, or set [`CHROME`](/reference/configuration#environment-variables) |
 | edge-tts (optional) | Generated voice | `pipx install edge-tts` |
 
 Without edge-tts you can still record your own voice in the editor. Generated voice sends the spoken lines to Microsoft's speech service.
@@ -69,12 +69,12 @@ That renders the first 10 seconds to `projects/kickjs-db/renders/`. Leave out `-
 
 ## Make your own
 
-Start blank, or from a preset. The showcase tours every feature, so you can keep what suits you and delete the rest. Each lesson teaches one thing, using the [lesson pattern](./teaching-videos), so you can reword it for your own topic:
+Start blank, or from a preset. The showcase tours every feature, so you can keep what suits you and delete the rest. Each lesson teaches one thing, using the [lesson pattern](/guide/teaching-videos), so you can reword it for your own topic:
 
 | Preset | What it is |
 |---|---|
 | `showcase` | Everything: every block, every code language, stamps that come and go, a silent scene, a scene with no caption, and a custom scene. Each caption says what the scene shows. |
-| `doodle-light-bulb` | A hand-drawn lesson on why a bulb glows. See [Doodle videos](./doodles). |
+| `doodle-light-bulb` | A hand-drawn lesson on why a bulb glows. See [Doodle videos](/guide/doodles). |
 | `typescript-types` | A lesson on using types to catch a real bug before the code runs |
 | `javascript-const-let` | A lesson on choosing between `const` and `let` |
 | `python-objects` | A lesson that mixes doodles and code: what an object is, drawn in plain words, then a wallet class |
@@ -86,8 +86,8 @@ pnpm kick formercial new "Learn TypeScript" --preset typescript-types
 
 Creating a project from a preset downloads its fonts from Google Fonts into the project, so it looks the same on any machine. If that fails, the project is still made, and you can press **Download** under **Project → Fonts** later.
 
-Or open **New from a template** on the projects page, pick a preset, name it and press **New commercial**. The language and doodle presets are ready to render as-is. `showcase` has a custom scene, so [trust](./custom-scenes#trust) it first or delete that scene. Change the text, code and colors to make it yours, then press **Download** next to each font under **Project** so renders look the same everywhere.
+Or open **New from a template** on the projects page, pick a preset, name it and press **New commercial**. The language and doodle presets are ready to render as-is. `showcase` has a custom scene, so [trust](/guide/custom-scenes#trust) it first or delete that scene. Change the text, code and colors to make it yours, then press **Download** next to each font under **Project** so renders look the same everywhere.
 
 The **Projects** tab lists what you've made. Search by name or folder, and switch between **Cards** and **Table**. A card shows a still from the project's latest render, made the first time it's shown and kept in the project's `thumbs/` folder. Before a project is rendered, its card shows its name in its own colors.
 
-Then read [Making a commercial](./making-a-commercial).
+Then read [Making a commercial](/guide/making-a-commercial).

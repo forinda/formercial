@@ -16,7 +16,7 @@ A clip is made again only when its spoken line, the voice or the rate changes. G
 
 ### Choosing a voice
 
-Set the voice name under **Project → Voice**, or `voice.tts` in [`project.json`](../reference/project-json). The default is `en-US-AvaNeural`. List the others with:
+Set the voice name under **Project → Voice**, or `voice.tts` in [`project.json`](/reference/project-json). The default is `en-US-AvaNeural`. List the others with:
 
 ```bash
 edge-tts --list-voices
@@ -47,4 +47,15 @@ Under **Record it yourself**:
 
 The recording is stored as `voice/<scene>.rec.webm` and used for that scene from then on. To go back, press **Use generated voice**. Recordings are kept in the project (git includes them), up to 50 MB each.
 
-Record in a quiet room, close to the microphone, and leave half a second of silence at each end.
+Record in a quiet room, close to the microphone, and leave half a second of silence at each end. The dead air at each end is measured and trimmed, so the scene starts when you start speaking rather than when you pressed record.
+
+### Word-lit captions on a recording
+
+A microphone reports no word times, so a recording cannot say when each word was spoken the way a generated voice can. Two things fill that in, and neither needs anything from you:
+
+- **Where the speech is.** The same silence measurement that trims the ends also finds every pause in the middle, and the words are spread across the speech rather than across the whole clip. Nothing is lit while nobody is speaking. Within a run of speech the timing is still proportional to each word's length, so it is close rather than exact.
+- **An aligner**, if one is installed: word times measured from the audio itself. Optional, and set up in [Rendering](/guide/rendering#an-aligner-for-exact-word-times).
+  It is picked up by `kick formercial render` and `kick formercial voice`; the editor's own **Generate voice** and **Render** do not run one yet, so
+  measured times appear on a recording after a run from the command line.
+
+Either way the caption shows your script, never what a recogniser thought it heard.

@@ -1,5 +1,6 @@
 // One clip per scene: a recording when the scene uses one, else a generated
 // line, made again only when its text, voice or rate changed.
+import { createHash } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { probeSeconds } from '@/core/media/media'
@@ -22,11 +23,15 @@ const stampOf = (p: Project, s: Scene) => `${p.voice.tts}|${p.voice.rate}|${s.sp
 /**
  * What an alignment describes: this recording, and this line said in it.
  *
- * The size stands in for the audio, as the text and voice stand in for a
- * generated clip: re-record the take and the size moves, so the old word
- * times go with it rather than outliving the audio they were measured from.
+ * The recording's bytes are what identify it, so the word times cannot outlive
+ * the audio they were measured from: any new take is a different digest, even
+ * one the same length as the take it replaced, and a project that moves or is
+ * cloned keeps its times because the bytes came with it. Reading a line of
+ * speech to hash it costs nothing next to running an aligner over it.
  */
-const recStampOf = (size: number, spoken: string) => `rec|${size}|${spoken.trim()}`
+const recStampOf = (digest: string, spoken: string) => `rec|${digest}|${spoken.trim()}`
+const digestOf = (bytes: Uint8Array) =>
+  createHash('sha256').update(bytes).digest('hex').slice(0, 16)
 
 async function readMade(ws: Workspace, slug: string): Promise<Made> {
   const bytes = await ws.getFile(slug, MADE)
@@ -79,12 +84,15 @@ export async function clipLengths(
   const made = await readMade(ws, slug)
   const out: Record<string, Clip | undefined> = {}
   for (const scene of project.scenes) {
-    const rec = scene.voice === 'recording' ? await ws.stat(slug, recordingPath(scene.id)) : null
+    const rec = scene.voice === 'recording' ? await ws.getFile(slug, recordingPath(scene.id)) : null
     if (rec) {
       // A take's length was its whole probed duration, so the moment between
       // pressing record and speaking pushed this scene and every scene after it.
       const entry = made[scene.id]
-      const fresh = entry?.stamp === recStampOf(rec.size, scene.spoken) ? entry.words : undefined
+      // recordedClip reads this file and runs ffprobe and ffmpeg over it below,
+      // so hashing it here is not what costs.
+      const fresh =
+        entry?.stamp === recStampOf(digestOf(rec), scene.spoken) ? entry.words : undefined
       out[scene.id] = await recordedClip(ws, slug, recordingPath(scene.id), scene.spoken, fresh)
     } else if (
       scene.spoken.trim() &&
@@ -143,10 +151,10 @@ async function alignRecordings(
   for (const scene of project.scenes) {
     if (scene.voice !== 'recording' || !scene.spoken.trim()) continue
     const path = recordingPath(scene.id)
-    const rec = await ws.stat(slug, path)
+    const rec = await ws.getFile(slug, path)
     const clip = out[scene.id]
     if (!rec || !clip) continue
-    const stamp = recStampOf(rec.size, scene.spoken)
+    const stamp = recStampOf(digestOf(rec), scene.spoken)
     if (made[scene.id]?.stamp === stamp && made[scene.id]?.words) continue
     const words = await withWorkdir(ws, slug, [path], async (dir) => ({
       result: await aligner.align(join(dir, path), scene.spoken),

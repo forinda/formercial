@@ -13,7 +13,7 @@ Install it with `pipx install edge-tts` (or `uv tool install edge-tts`), and che
 
 ## "history is off"
 
-SQLite couldn't start, usually because `better-sqlite3` didn't build during install. Run `pnpm rebuild better-sqlite3` and read its error: it needs a C++ compiler if there's no prebuilt binary for your machine. Until then your projects still save, but undo and [history](./history) aren't available.
+SQLite couldn't start, usually because `better-sqlite3` didn't build during install. Run `pnpm rebuild better-sqlite3` and read its error: it needs a C++ compiler if there's no prebuilt binary for your machine. Until then your projects still save, but undo and [history](/guide/history) aren't available.
 
 ## A render fails with "chromium didn't answer … within 2 minutes"
 
@@ -39,7 +39,7 @@ Your video player is showing a same-named `.srt` on top of the captions in the p
 
 ## Custom scenes show "isn't run until you trust this project"
 
-The project's custom scene code isn't trusted on this machine. Read the scripts, then press **Trust and run them**. See [Trust](./custom-scenes#trust).
+The project's custom scene code isn't trusted on this machine. Read the scripts, then press **Trust and run them**. See [Trust](/guide/custom-scenes#trust).
 
 ## Code runs off the edge, or a scene looks small
 

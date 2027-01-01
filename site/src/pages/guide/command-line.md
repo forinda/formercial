@@ -18,7 +18,7 @@ Creates `projects/my-product/project.json` with one starter scene. The folder na
 pnpm kick formercial new "Learn Python" --preset python-objects
 ```
 
-`--preset` starts from a [preset](./getting-started#make-your-own) instead: `showcase`, `doodle-light-bulb`, `typescript-types`, `javascript-const-let` or `python-objects`.
+`--preset` starts from a [preset](/guide/getting-started#make-your-own) instead: `showcase`, `doodle-light-bulb`, `typescript-types`, `javascript-const-let` or `python-objects`.
 
 ### voice
 
@@ -37,14 +37,14 @@ pnpm kick formercial render my-product [options]
 | Option | Default | |
 |---|---|---|
 | `--format <f>` | `all` | `16:9`, `9:16`, `1:1`, or `all` (the project's formats) |
-| `--driver <name>` | `FORMERCIAL_DRIVER`, or `chromium-ffmpeg` | A [render driver](../reference/drivers) |
+| `--driver <name>` | `FORMERCIAL_DRIVER`, or `chromium-ffmpeg` | A [render driver](/reference/drivers) |
 | `--fps <n>` | `FORMERCIAL_FPS`, or `30` | Frames per second: a whole number from 1 to 60 |
 | `--seconds <n>` | the whole spot | Render only the first N seconds |
 | `--origin <url>` | start one | A running app to render from, like `http://127.0.0.1:3000` |
 
 It voices first (when edge-tts is installed), then renders each format. Without `--origin`, it starts the app on a free port with hot reload off, and stops it when done.
 
-A project with custom scenes must be [trusted](./custom-scenes#trust) first: open it with `preview` and trust it in the editor.
+A project with custom scenes must be [trusted](/guide/custom-scenes#trust) first: open it with `preview` and trust it in the editor.
 
 Before rendering, it lists any doodle words too small to read in the formats being rendered, the same list `check` gives. They don't stop the render.
 
@@ -64,7 +64,7 @@ pnpm kick formercial rollback my-product 12
 pnpm kick formercial name my-product 12 v1
 ```
 
-List a project's steps, put it back to one, or name one. See [History](./history).
+List a project's steps, put it back to one, or name one. See [History](/guide/history).
 
 ### drivers
 
@@ -81,7 +81,7 @@ pnpm kick formercial doctor
 npx formercial doctor            # the published renderer
 ```
 
-Every render driver **and** every voice, with what each is missing and the command that installs it. ffmpeg, ffprobe, Chromium and edge-tts are not npm packages, so this is the thing to run first on a machine that has never rendered. From the published bin it exits non-zero when nothing can render, so a setup script can act on it.
+Every render driver, every voice, and any aligner, with what each is missing and the command that installs it. Aligners are listed apart, under `Aligners (optional)`, because a missing one stops nothing: a recording's words are placed from where its speech is instead. ffmpeg, ffprobe, Chromium and edge-tts are not npm packages, so this is the thing to run first on a machine that has never rendered. From the published bin it exits non-zero when nothing can render, so a setup script can act on it.
 
 A render runs the same check on its own driver before it reads the project, so a missing tool stops it at the start rather than at the first frame.
 
@@ -99,7 +99,7 @@ Starts the app and prints the editor's address for that project. Stop it with Ct
 pnpm kick formercial mcp
 ```
 
-Serves the agent tools over stdio, for MCP clients that start the server themselves. See [Agents](./agents).
+Serves the agent tools over stdio, for MCP clients that start the server themselves. See [Agents](/guide/agents).
 
 ## Naming a project
 
@@ -108,7 +108,7 @@ Serves the agent tools over stdio, for MCP clients that start the server themsel
 - a name under the projects folder (`my-product`), or
 - a path to a project folder (`../elsewhere/promo` or `/work/ads/promo`): the folder holding its `project.json`.
 
-The projects folder is `projects/`, or [`FORMERCIAL_PROJECTS`](../reference/configuration#environment-variables).
+The projects folder is `projects/`, or [`FORMERCIAL_PROJECTS`](/reference/configuration#environment-variables).
 
 ## Scripting
 
@@ -119,7 +119,7 @@ node make-launch-spot.mjs > projects/launch/project.json
 pnpm kick formercial render launch --format 9:16
 ```
 
-`project.json` is checked on load, and an error names the field that's wrong. See the [project.json reference](../reference/project-json).
+`project.json` is checked on load, and an error names the field that's wrong. See the [project.json reference](/reference/project-json).
 
 ## Your own commands
 

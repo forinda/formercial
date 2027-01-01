@@ -7,7 +7,7 @@ Blocks stack top to bottom in the order listed. Sizes follow the format, so a bl
 Every block also takes `only`: the formats it appears in, like `["16:9"]`. In
 any other format it is never built — not hidden with CSS, which would still
 load its images — and it asks that format for none of the scene's length. The
-same field works on a scene; see [One project, three shapes](./project-json#one-project-three-shapes).
+same field works on a scene; see [One project, three shapes](/reference/project-json#one-project-three-shapes).
 
 ## eyebrow
 
@@ -272,14 +272,14 @@ The icon sets' licences cover the files, not the brands. Check a brand's own rul
 
 ## doodle
 
-A whiteboard drawing that draws itself with a pen. It's plain data, so it needs no [trust](../guide/custom-scenes#trust). See [Doodle videos](../guide/doodles).
+A whiteboard drawing that draws itself with a pen. It's plain data, so it needs no [trust](/guide/custom-scenes#trust). See [Doodle videos](/guide/doodles).
 
 | Field     |                                                                                                            |
 | --------- | ---------------------------------------------------------------------------------------------------------- |
 | `strokes` | What to draw, in order: lines and labels, described below.                                                 |
 | `viewBox` | The drawing's coordinates. Default `"0 0 1600 720"`.                                                       |
 | `tall`    | Optional: `{ "viewBox", "strokes" }`, a separate drawing for 9:16. `viewBox` defaults to `"0 0 900 1400"`. |
-| `reflow`  | With no `tall` drawing, lay the wide one out again for 9:16, stacking its parts. Default `true`. See [Vertical videos](../guide/doodles#vertical-videos). |
+| `reflow`  | With no `tall` drawing, lay the wide one out again for 9:16, stacking its parts. Default `true`. See [Vertical videos](/guide/doodles#vertical-videos). |
 | `pen`     | Show the pen. Default `true`.                                                                              |
 | `wobble`  | Hand-drawn wobble on the lines. Default `true`.                                                            |
 
@@ -308,9 +308,34 @@ A label:
 | `group`                 | As for a line |
 | `mono`                  | `true` draws it in the theme's mono font with ligatures off, for code and commands learners must read exactly. Default `false`. |
 
+## gif
+
+An animated GIF, decoded and drawn frame by frame so it keeps time with the render rather than with the wall clock — the same `t` always draws the same frame, as every other block does.
+
+| Field | Default | |
+|---|---|---|
+| `path` | | A `.gif` under `media/`. Nothing outside it, and no `..`. |
+| `size` | `30` | Height, in the same units as the scene's text. |
+| `loop` | `true` | Play again from the start after the last frame; `false` holds the last frame. |
+| `speed` | `1` | `2` plays twice as fast, `0.5` at half speed. |
+| `label` | | Words under the picture. |
+| `at`, `out`, `only` | | As for any block. |
+
+## plugin
+
+Draws this block with one of the project's own plugins, for a thing no built-in block covers. See [Custom scenes](/guide/custom-scenes).
+
+| Field | |
+|---|---|
+| `use` | Which plugin draws it, by its namespaced id. |
+| `props` | Whatever that plugin reads. It is the plugin's job to check its own. |
+| `at`, `out`, `only` | As for any block. |
+
+A project that has no plugin with that id draws a dashed placeholder saying so, rather than failing the render, so a project opened without its plugin still previews.
+
 ## stage3d
 
-A 3D scene as data: actors, a timeline, a camera and a world. It fills the whole scene, behind any other blocks, and lasts until its last timeline entry ends. See [3D scenes](../guide/3d-scenes).
+A 3D scene as data: actors, a timeline, a camera and a world. It fills the whole scene, behind any other blocks, and lasts until its last timeline entry ends. See [3D scenes](/guide/3d-scenes).
 
 | Field | Type | Default | |
 |---|---|---|---|
@@ -321,6 +346,7 @@ A 3D scene as data: actors, a timeline, a camera and a world. It fills the whole
 | `world.env` | path | built-in room | A `.hdr` or `.exr` in the project, used as the light around everything. Every light mode gets image-based lighting either way. |
 | `camera` | object or `"continue"` | isometric | `view`, `position`, `target`, `size`, `fov`, `tallZoom`. `"continue"` starts where the previous 3D scene's camera ended, for a match cut. |
 | `world` | object | day | `light`, `background`, `gradient`, `floor`, `exposure`, `shadowReach` |
+| `physics` | object | — | Actors that fall on each other, baked to a table before the render. `bodies` (1–120 actor ids), `seconds` (≤30), `gravity`, `bounce`, `friction`, `rate`. A baked body ignores the timeline. See [Things that fall on each other](/guide/3d-scenes#things-that-fall-on-each-other). |
 | `at` | number | `0` | Seconds into the scene that it appears and its timeline starts |
 
 ## end

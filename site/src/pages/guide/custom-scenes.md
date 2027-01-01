@@ -40,5 +40,5 @@ A custom scene is code, and projects get shared. So a project's custom scenes do
 
 - A project you didn't write shows its custom scenes as placeholders, with **Trust and run them** at the top of the editor. Read the scripts first.
 - Trust is tied to the code. If it changes from outside the editor (a `git pull`, a script), you're asked again. Your own edits in the editor keep it trusted.
-- Trust is stored in `~/.config/formercial/trust.json` ([configurable](../reference/configuration#environment-variables)), never in the project, so a shared folder can't trust itself.
+- Trust is stored in `~/.config/formercial/trust.json` ([configurable](/reference/configuration#environment-variables)), never in the project, so a shared folder can't trust itself.
 - A render refuses scenes that aren't trusted rather than rendering placeholders.

@@ -1,6 +1,6 @@
 # 3D scenes
 
-A `stage3d` block is a 3D scene written as data: things to place, and a timeline of what they do. There are no model files to find and no code to trust, so it's easy to reword, and easy for an [agent](./agents) to write. It suits explainers, stories and stylised product shots.
+A `stage3d` block is a 3D scene written as data: things to place, and a timeline of what they do. There are no model files to find and no code to trust, so it's easy to reword, and easy for an [agent](/guide/agents) to write. It suits explainers, stories and stylised product shots.
 
 Add a **Stage3d** block to a scene. It fills the whole picture, and any other blocks in the scene sit on top of it.
 
@@ -413,7 +413,7 @@ the bake ends, so a bake that stops mid-collapse freezes it in the air.
 
 ## Good to know
 
-- **It's plain data.** A `stage3d` block runs no project code, so unlike a [custom scene](./custom-scenes) there's nothing to trust. A `.glb` can only load itself and what's embedded in it, so a shared model can't make your machine contact anything else.
+- **It's plain data.** A `stage3d` block runs no project code, so unlike a [custom scene](/guide/custom-scenes) there's nothing to trust. A `.glb` can only load itself and what's embedded in it, so a shared model can't make your machine contact anything else.
 - **Renders need WebGL.** That's normally your GPU. A render fails with a message if it can't start, or if a model can't load.
 - **Every frame comes from the time alone,** so the same moment always draws the same picture, in preview and in the render.
 - **The look is stylised.** For photoreal shots, render in a tool like Blender. Formercial doesn't have a video block yet to bring that footage in.

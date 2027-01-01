@@ -1,0 +1,22 @@
+{{-- Every Markdown page under src/pages is rendered inside this. --}}
+@import docsTheme from '@clarusjs/theme-docs/layout.tscl'
+<script lang="ts">
+  import type { Heading } from '@clarusjs/theme-docs/nav.ts'
+  import { config } from '../theme.config.ts'
+  const props = defProps<{
+    title: string
+    path?: string
+    description?: string
+    headings?: Heading[]
+    frontmatter?: Record<string, unknown>
+  }>(() => ({ path: '/', description: '', headings: [], frontmatter: {} }))
+</script>
+
+<docs-theme
+  [config]="config"
+  [title]="props.title"
+  [path]="props.path"
+  [description]="props.description"
+  [headings]="props.headings"
+  [frontmatter]="props.frontmatter"
+><slot /></docs-theme>
