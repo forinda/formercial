@@ -18,6 +18,7 @@ import { diskFiles } from '@/core/storage/disk'
 import { openWorkspace } from '@/core/storage/open'
 import { presets } from '@/presets'
 import { commands, resolveProject, smallTextLines, startPage } from './commands'
+import { reserveNpm } from './reserve-npm'
 
 export { resolveProject, smallTextLines }
 
@@ -198,6 +199,21 @@ export function formercialCliPlugin(config: FormercialConfig): KickCliPlugin {
           ctx.log(`Editing ${slug}: ${app.origin}/p/${slug}  (Ctrl+C to stop)`)
           await new Promise<void>((done) => process.once('SIGINT', () => (app.stop(), done())))
         })
+
+      group
+        .command('reserve-npm [name]')
+        .description(
+          "Maintainers: publish a 0.0.0 placeholder so npm's trusted publishing can be set up",
+        )
+        .option('--dry-run', 'print what would be published and publish nothing')
+        .action((name: string | undefined, opts: { dryRun?: boolean }) =>
+          reserveNpm({
+            ...(name ? { name } : {}),
+            dryRun: Boolean(opts.dryRun),
+            root: ctx.projectRoot,
+            log: ctx.log,
+          }),
+        )
 
       group
         .command('mcp')

@@ -1,0 +1,57 @@
+# Releasing
+
+For maintainers. Kept at the root rather than in `site/`: the docs are moving
+off VitePress onto ClarusJS content, and this is not page material.
+
+A release is a git tag. `.github/workflows/publish.yml` does the rest: it
+builds the headless package, installs the tarball somewhere that is not this
+repository, renders a real video with it, and only then publishes.
+
+```bash
+pnpm release:dry 1.0.0   # the plan and the notes, nothing written
+pnpm release 1.0.0       # changelog, version, tag, GitHub release
+pnpm release --bump minor
+```
+
+`pnpm release` is safe to run again: every step checks whether it is already
+done, so if a push is rejected or the network drops, fix it and run the same
+command.
+
+## What is published
+
+Not this repository — `scripts/pack-headless.mjs` builds `dist/package`: the
+renderer, three and zod, and the `formercial` bin. `pnpm pack:check` is the
+gate that keeps project content, env files and agent settings out of it, and
+it runs in CI before anything is packed.
+
+## Two jobs, and why
+
+`verify` does all the work and holds no token and no `id-token` permission,
+because it is the job that runs third-party code — pnpm, playwright, every
+dependency's install script. `publish` takes the tarball it produced and runs
+`npm publish`, so the token is only ever in a job that does that one thing.
+
+That split is not enough on its own, which is why the tools `verify` fetches
+are pinned to exact versions. `verify` builds the artifact `publish` uploads,
+so code that runs there reaches npm whether or not it can read a secret, and
+`pnpm dlx playwright` with no version picks that code by the date of the run.
+
+## Trusted publishing, once
+
+npm only offers a trusted-publisher rule on a package that already exists, and
+the workflow publishes with provenance from a tag — which leaves the first
+publish with nowhere to come from. Reserve the name by hand, once, logged in
+to npm:
+
+```bash
+pnpm exec kick formercial reserve-npm --dry-run   # what would be published
+pnpm exec kick formercial reserve-npm             # a 0.0.0 placeholder
+```
+
+It refuses to publish over a package that already exists, asks the public
+registry directly whatever your npm config says, and takes the name and the
+licence from `package.json` rather than repeating them.
+
+Then, on npmjs.com: the package → **Settings** → **Trusted publisher** →
+GitHub Actions, repository `forinda/formercial`, workflow `publish.yml`,
+environment `npm`. Once that is set, the `NPM_TOKEN` secret can go away.

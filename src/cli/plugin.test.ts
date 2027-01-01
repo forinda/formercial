@@ -76,6 +76,7 @@ describe('kick formercial', () => {
       'rollback',
       'name',
       'preview',
+      'reserve-npm',
       'mcp',
     ])
   })
