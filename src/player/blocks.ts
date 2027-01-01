@@ -82,7 +82,7 @@ export const defineBlock = <T extends Block['type']>(spec: BlockDef<Of<T>> & { t
   spec as BlockDef<Of<T>>
 
 const REVEAL = 0.4
-const DEFAULT_CPS = 34
+export const DEFAULT_CPS = 34
 
 /** Round for the DOM: enough places to be smooth, few enough to stay readable. */
 const dp = (x: number, places = 3) => Math.round(x * 10 ** places) / 10 ** places

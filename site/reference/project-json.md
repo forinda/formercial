@@ -149,6 +149,25 @@ project, set `sfx: false`. A transition a plugin registered has no sound here
 and is passed over in silence rather than given one that was made for something
 else.
 
+## Typing
+
+An `editor` block ticks as it types, also with nothing to add to the project.
+The keys follow the same arithmetic the picture does — the block shows
+`floor(t * cps)` characters, so key `i` is heard at `i / cps` — which is why
+they stay in step at any `cps` without anything being stored.
+
+A space is duller than a letter and a newline is a heavier thunk, and each key
+is seeded from its own position so a run of them sounds like a person rather
+than a machine. The whole thing is one file per block, not one sound per key:
+a minute of typing is over a thousand keys, and as separate entries in the
+audio graph that is a filter no machine would enjoy.
+
+It sits lower than any transition sound, since it runs continuously under
+someone talking. `sfx: false` turns it off along with the rest.
+
+A `run` block types too, but through steps and tabs rather than straight down
+one source, so its keys are not `i / cps` and it stays silent for now.
+
 A scene's own `sounds` are unaffected either way: those are what the project
 asked for, and they play whatever `sfx` says.
 

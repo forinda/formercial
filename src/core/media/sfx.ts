@@ -13,10 +13,10 @@
  * when a project has said nothing at all.
  */
 
-const SR = 48000
+export const SR = 48000
 
 /** A block of mono samples, -1 to 1. */
-type Samples = Float64Array<ArrayBufferLike>
+export type Samples = Float64Array<ArrayBufferLike>
 
 /**
  * mulberry32, seeded with a constant.
@@ -25,7 +25,7 @@ type Samples = Float64Array<ArrayBufferLike>
  * project, which breaks the promise that a frame — or here, a second of audio —
  * is a pure function of its time.
  */
-function noise(seed: number): () => number {
+export function noise(seed: number): () => number {
   let a = seed >>> 0
   return () => {
     a = (a + 0x6d2b79f5) >>> 0
@@ -36,7 +36,7 @@ function noise(seed: number): () => number {
 }
 
 /** Attack, hold, release, as fractions of the whole. */
-function envelope(n: number, attack: number, release: number, curve = 2): Samples {
+export function envelope(n: number, attack: number, release: number, curve = 2): Samples {
   const out = new Float64Array(n)
   const a = Math.max(1, Math.round(n * attack))
   const r = Math.max(1, Math.round(n * release))
@@ -107,14 +107,14 @@ function glide(dur: number, f0: number, f1: number): Samples {
   return out
 }
 
-const mul = (x: Samples, e: Samples): Samples => {
+export const mul = (x: Samples, e: Samples): Samples => {
   const out = new Float64Array(x.length)
   for (let i = 0; i < x.length; i++) out[i] = x[i] * e[i]
   return out
 }
 
 /** `b` laid into `a` at `at` seconds, `a` being the longer. */
-function lay(a: Samples, b: Samples, at: number, gain = 1): Samples {
+export function lay(a: Samples, b: Samples, at: number, gain = 1): Samples {
   const out = new Float64Array(a.length)
   out.set(a)
   const s = Math.round(SR * at)
@@ -123,7 +123,7 @@ function lay(a: Samples, b: Samples, at: number, gain = 1): Samples {
 }
 
 /** Mono 16-bit PCM. A WAV header is 44 bytes and needs no dependency. */
-function wav(samples: Samples, peak: number): Uint8Array {
+export function wav(samples: Samples, peak: number): Uint8Array {
   let max = 0
   for (const s of samples) if (Math.abs(s) > max) max = Math.abs(s)
   const scale = (max > 0 ? peak / max : 0) * 32767
@@ -156,7 +156,7 @@ function wav(samples: Samples, peak: number): Uint8Array {
   return bytes
 }
 
-const env = (dur: number, a: number, r: number, c?: number) =>
+export const env = (dur: number, a: number, r: number, c?: number) =>
   envelope(Math.round(SR * dur), a, r, c)
 
 /**
