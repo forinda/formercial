@@ -4,6 +4,7 @@
 import { sceneNeeds } from '@/player/player'
 import { sfxPath, sfxWav } from '@/core/media/sfx'
 import { sfxFilesFor, withTransitionSfx } from '@/core/media/transition-sfx'
+import { typingFilesFor, withTypingSfx } from '@/core/media/typing'
 import type { WorkFile } from '@/core/storage/workdir'
 import { withPlacedSounds } from '@/player/stage3d/pan'
 import { musicBeds } from '@/core/media/music'
@@ -41,9 +42,17 @@ export async function renderProject(opts: {
   // from the scene itself, so anything added before it is thrown away; and a
   // transition sound belongs in the middle whatever the stage is doing, so it
   // would not want that panning even if it survived.
-  const timeline = withTransitionSfx(
+  // Typing goes on after the transitions, for the same reason they go on after
+  // `withPlacedSounds`: that pass rebuilds a scene's sounds from the scene, so
+  // anything added before it is discarded. The keys are a flat sound in the
+  // middle like a whoosh, not something the 3D stage should pan.
+  const timeline = withTypingSfx(
     project,
-    withPlacedSounds(project, resolveTimeline(project, clips, sceneNeeds, format), format),
+    withTransitionSfx(
+      project,
+      withPlacedSounds(project, resolveTimeline(project, clips, sceneNeeds, format), format),
+    ),
+    format,
   )
   // One copy of each file, however many times it is used: a sound played on
   // every cut would otherwise be staged once per cut.
@@ -52,7 +61,12 @@ export async function renderProject(opts: {
   // with their bytes instead of read from the project: a project that has never
   // been edited still has them, and the project folder stays as its author left
   // it.
-  const made = sfxFilesFor(timeline).map((name) => ({ path: sfxPath(name), bytes: sfxWav(name) }))
+  const made = [
+    ...sfxFilesFor(timeline).map((name) => ({ path: sfxPath(name), bytes: sfxWav(name) })),
+    // Built from the block's own source, so unlike the transition sounds there
+    // is no fixed set of them: the path is a hash of the source and the speed.
+    ...typingFilesFor(project, format),
+  ]
   const stored = new Set(made.map((f) => f.path))
   const inputs: WorkFile[] = [
     ...new Set(
