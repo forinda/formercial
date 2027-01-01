@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
-import { bake, bakeJobs, quatOf, shapeOf, stampOf } from './bake-physics.mjs'
+import { bake, bakeJobs, quatOf, shapeOf, stampOf, withDefaults } from './bake-physics.mjs'
 
 const dirs = []
 const workdir = async () => {
@@ -251,5 +251,91 @@ describe('a scene id becomes a filename', () => {
         })[0].key,
         id,
       )
+  })
+})
+
+describe('what the review found', () => {
+  const base = [actor('a', [0, 3, 0]), actor('ground', [0, 0, 0], { size: [10, 0.5, 10] })]
+
+  test('resizing a collider changes the stamp', () => {
+    // It did not: `shapeOf` reads `size`, but the stamp only covered `scale`,
+    // so a box grown from 1 to 6 kept the table it had and rested at the old
+    // height. The bake reported a skip and nothing looked wrong.
+    const big = base.map((a) => (a.id === 'a' ? actor('a', [0, 3, 0], { size: [2, 4, 6] }) : a))
+    assert.notEqual(stampOf(PHYSICS, base), stampOf(PHYSICS, big))
+  })
+
+  test('a radius changes the stamp too', () => {
+    const one = [actor('s', [0, 3, 0], { kind: 'sphere', radius: 0.5 })]
+    const two = [actor('s', [0, 3, 0], { kind: 'sphere', radius: 2 })]
+    assert.notEqual(stampOf(PHYSICS, one), stampOf(PHYSICS, two))
+  })
+
+  test('a sparse project gets the schema’s defaults', () => {
+    const { physics, actors } = withDefaults({ bodies: ['a'], seconds: 1 }, [{ id: 'a' }])
+    assert.equal(physics.rate, 60)
+    assert.equal(physics.gravity, -9.81)
+    assert.deepEqual(actors[0].position, [0, 0, 0])
+    assert.equal(actors[0].scale, 1)
+  })
+
+  test('a body hidden at the start is still simulated', async () => {
+    // Left out, the table has no poses under its name and the reader refuses
+    // the whole scene — including a body a timeline action reveals later.
+    const dir = await workdir()
+    await write(
+      dir,
+      project({ ...PHYSICS, bodies: ['a'], seconds: 1 }, [actor('a', [0, 4, 0], { hidden: true })]),
+    )
+    await bake(dir, { log: () => {} })
+    const table = JSON.parse(await readFile(join(dir, 'bake', 'heap.json'), 'utf8'))
+    assert.ok(table.bodies.a?.length, 'the hidden body has poses')
+  })
+
+  test('an actor sitting on another actor is refused', async () => {
+    // Its position is relative to the parent. Simulated as a world position it
+    // lands somewhere the renderer never draws it.
+    const dir = await workdir()
+    await write(
+      dir,
+      project({ ...PHYSICS, bodies: ['a'], seconds: 1 }, [
+        actor('rig', [10, 4, 0]),
+        actor('a', [0, 3, 0]),
+        actor('shelf', [-10, 0, 0], { parent: 'rig' }),
+      ]),
+    )
+    await assert.rejects(bake(dir, { log: () => {} }), /sit on other actors: shelf/)
+  })
+
+  test('physics naming an actor the scene has not got is refused', async () => {
+    const dir = await workdir()
+    await write(
+      dir,
+      project({ ...PHYSICS, bodies: ['ghost'], seconds: 1 }, [actor('a', [0, 3, 0])]),
+    )
+    await assert.rejects(bake(dir, { log: () => {} }), /has not got: ghost/)
+  })
+
+  test('a sample lands on the time it claims, at any rate', async () => {
+    // A fixed 240 Hz step divides into 60 but not into 100: each sample would
+    // be 1/120 apart while the reader spaced them 1/100, so a one-second fall
+    // finished a metre and a half above where it should.
+    const dirs = {}
+    for (const rate of [60, 100]) {
+      const dir = await workdir()
+      await write(
+        dir,
+        project({ ...PHYSICS, bodies: ['a'], seconds: 1, bounce: 0, rate }, [
+          actor('a', [0, 40, 0]),
+        ]),
+      )
+      await bake(dir, { log: () => {} })
+      const t = JSON.parse(await readFile(join(dir, 'bake', 'heap.json'), 'utf8'))
+      dirs[rate] = t.bodies.a.at(-1).p[1]
+    }
+    // One second of 9.81 from 40 is about 35.1, whatever the sample rate.
+    for (const [rate, y] of Object.entries(dirs))
+      assert.ok(Math.abs(y - 35.1) < 0.2, `rate ${rate} ended at ${y}, not about 35.1`)
+    assert.ok(Math.abs(dirs[60] - dirs[100]) < 0.05, 'the two rates agree')
   })
 })

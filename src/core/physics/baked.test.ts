@@ -164,3 +164,23 @@ describe('why the table exists at all', () => {
     for (const [x, got] of shuffled) expect(got).toEqual(forwards[times.indexOf(x)])
   })
 })
+
+describe('a name the bake does not own', () => {
+  const table: BakedTable = {
+    rate: 60,
+    seconds: 1,
+    bodies: { brick: [{ p: [0, 1, 0], q: [0, 0, 0, 1] }] },
+  }
+
+  test('an unbaked actor keeps its own state', () => {
+    expect(sampleAt(table, 'shelf', 0)).toBeUndefined()
+  })
+
+  test('a name off the prototype chain is not a body', () => {
+    // The actor schema allows "constructor", and `bodies.constructor` is
+    // Object's own: truthy, with a length of 1, so a plain lookup sails past
+    // the guard and then throws reading a pose that was never there.
+    for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty'])
+      expect(sampleAt(table, name, 0)).toBeUndefined()
+  })
+})

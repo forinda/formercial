@@ -405,6 +405,10 @@ the bake ends, so a bake that stops mid-collapse freezes it in the air.
 - Everything but a sphere collides as a box, whatever it is drawn as.
 - A body's own `timeline` actions are ignored while the bake covers it: the
   table is what knows where the pile ended up.
+- No actor in the scene may sit on another with `parent`. A parented actor's
+  position is relative to its parent, and a simulation that read it as a world
+  position would drop bodies through scenery that is drawn somewhere else.
+  The bake refuses the scene and names the actor; give it its own position.
 - There are no joints, no motors and no soft bodies.
 
 ## Good to know

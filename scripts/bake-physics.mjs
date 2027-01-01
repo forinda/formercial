@@ -23,22 +23,60 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 /** Samples are written to six decimals: a micrometre, and half the file size. */
 const PLACES = 6
 /**
- * The solver steps four times for each sample kept at 60 Hz.
+ * Solver steps per sample written down.
  *
- * ponytail: fixed 240 Hz rather than adaptive. A stack of small boxes needs a
- * step this fine to settle instead of jittering; if a scene ever needs finer,
- * this becomes a field rather than a constant.
+ * The step is derived from the scene's own `rate` rather than fixed, so a
+ * sample always lands exactly on the time it claims to be. A fixed 240 Hz
+ * step divides evenly into 60 samples a second but not into 100: each sample
+ * would quietly be 1/120 apart while the reader still spaced them 1/100, and
+ * a one-second fall would land a metre and a half out.
+ *
+ * ponytail: four is enough for a stack of small boxes to settle instead of
+ * jittering. If a scene ever needs finer, this becomes a field.
  */
-const STEP = 1 / 240
+const SUBSTEPS = 4
 
 const round = (n) => Number(n.toFixed(PLACES))
 
 /** The same shape the project schema allows, because the id becomes a filename. */
 const SCENE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/
+
+/**
+ * What the schema fills in when a field is left out.
+ *
+ * This script reads project.json as plain JSON: the schema is TypeScript and
+ * there is no loader here that could import it. So the defaults are written
+ * twice, and `src/core/physics/bake-defaults.test.ts` fails the moment the two
+ * copies disagree. Without them a sparse but perfectly valid project bakes to
+ * a table with no `rate`, which the reader then refuses.
+ */
+export const PHYSICS_DEFAULTS = { gravity: -9.81, bounce: 0.1, friction: 0.7, rate: 60 }
+export const ACTOR_DEFAULTS = { position: [0, 0, 0], rotate: 0, tilt: 0, roll: 0, scale: 1 }
+
+/** A project's own values over the defaults, so the rest of this sees one shape. */
+export function withDefaults(physics, actors) {
+  const full = { ...PHYSICS_DEFAULTS, ...physics }
+  for (const [key, value] of Object.entries(full))
+    if (key !== 'bodies' && typeof value !== 'number')
+      throw new Error(`physics.${key} should be a number, not ${JSON.stringify(value)}`)
+  if (!Array.isArray(full.bodies) || !full.bodies.length)
+    throw new Error('physics.bodies should list at least one actor')
+  return {
+    physics: full,
+    actors: actors.map((a) => {
+      const actor = { ...ACTOR_DEFAULTS, ...a }
+      if (!Array.isArray(actor.position) || actor.position.length !== 3)
+        throw new Error(`"${actor.id}" has no usable position`)
+      // Parented actors are refused rather than simulated: see bakeOne.
+      return actor
+    }),
+  }
+}
 
 /** What the bake depends on. Anything else about the project may change freely. */
 export function stampOf(physics, actors) {
@@ -53,13 +91,19 @@ export function stampOf(physics, actors) {
       rotate: a.rotate,
       tilt: a.tilt,
       roll: a.roll,
+      // Everything shapeOf reads, or a box resized from 1 to 6 keeps the old
+      // table: the stamp would not have moved, so the bake would be skipped.
       scale: a.scale,
+      size: a.size,
+      radius: a.radius,
+      height: a.height,
       kind: a.kind,
+      parent: a.parent,
       hidden: a.hidden ?? false,
     }))
     .sort((x, y) => (x.id < y.id ? -1 : 1))
   return createHash('sha256')
-    .update(JSON.stringify({ physics, relevant, step: STEP, places: PLACES }))
+    .update(JSON.stringify({ physics, relevant, substeps: SUBSTEPS, places: PLACES }))
     .digest('hex')
     .slice(0, 16)
 }
@@ -146,10 +190,25 @@ export function bakeJobs(project) {
 }
 
 async function bakeOne(RAPIER, block) {
-  const { physics, actors } = block
+  const { physics, actors } = withDefaults(block.physics, block.actors)
   const bodies = new Set(physics.bodies)
+  // An actor's position is relative to its parent, and the renderer keeps that
+  // hierarchy. Simulating a local position as a world one puts the body or the
+  // thing it lands on somewhere else entirely, so this refuses rather than
+  // bakes a fall through a shelf that is drawn in the right place.
+  const parented = actors.filter((a) => a.parent !== undefined).map((a) => a.id)
+  if (parented.length)
+    throw new Error(
+      `a scene with physics cannot have actors that sit on other actors: ${parented.join(', ')}. ` +
+        'Give them their own positions instead.',
+    )
+  const missing = physics.bodies.filter((id) => !actors.some((a) => a.id === id))
+  if (missing.length)
+    throw new Error(`physics names actors this scene has not got: ${missing.join(', ')}`)
+
+  const step = 1 / (physics.rate * SUBSTEPS)
   const world = new RAPIER.World({ x: 0, y: physics.gravity, z: 0 })
-  world.timestep = STEP
+  world.timestep = step
 
   // The ground. Thick and wide, because a thin plane is what bodies tunnel
   // through at the speed a two-second fall reaches.
@@ -160,7 +219,10 @@ async function bakeOne(RAPIER, block) {
 
   const handles = []
   for (const actor of actors) {
-    if (actor.hidden) continue
+    // Hidden scenery is not there to land on. A hidden *body* still falls:
+    // it may be revealed part-way through, and leaving it out writes a table
+    // with no poses under its name, which the reader rejects outright.
+    if (actor.hidden && !bodies.has(actor.id)) continue
     const shape = shapeOf(actor)
     const [x, y, z] = actor.position
     const q = quatOf(actor)
@@ -178,7 +240,6 @@ async function bakeOne(RAPIER, block) {
 
   const rate = physics.rate
   const samples = Math.round(physics.seconds * rate) + 1
-  const perSample = Math.max(1, Math.round(1 / (STEP * rate)))
   const out = {}
   for (const { id } of handles) out[id] = []
   const record = () => {
@@ -193,7 +254,7 @@ async function bakeOne(RAPIER, block) {
   }
   record()
   for (let i = 1; i < samples; i++) {
-    for (let s = 0; s < perSample; s++) world.step()
+    for (let s = 0; s < SUBSTEPS; s++) world.step()
     record()
   }
   world.free()
@@ -230,7 +291,8 @@ export async function bake(dir, { force = false, log = console.log } = {}) {
   const skipped = []
   const wanted = new Set()
   for (const job of jobs) {
-    const stamp = stampOf(job.block.physics, job.block.actors)
+    const { physics, actors } = withDefaults(job.block.physics, job.block.actors)
+    const stamp = stampOf(physics, actors)
     // The name is the scene's, not the stamp's, so the player can fetch it
     // without knowing how the stamp is computed: the hash lives in this file
     // and nowhere else, and two implementations of it cannot disagree.
@@ -246,8 +308,8 @@ export async function bake(dir, { force = false, log = console.log } = {}) {
     await writeFile(join(bakeDir, name), JSON.stringify({ ...table, stamp }))
     baked.push(job.key)
     log(
-      `baked ${job.key}: ${job.block.physics.bodies.length} bodies, ` +
-        `${job.block.physics.seconds}s, ${Date.now() - started}ms`,
+      `baked ${job.key}: ${physics.bodies.length} bodies, ${physics.seconds}s, ` +
+        `${Date.now() - started}ms`,
     )
   }
   // A table for a scene that no longer asks for physics is read by nothing,
@@ -258,7 +320,7 @@ export async function bake(dir, { force = false, log = console.log } = {}) {
   return { baked, skipped }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2)
   const dir = args.find((a) => !a.startsWith('--'))
   if (!dir) {

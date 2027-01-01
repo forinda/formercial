@@ -117,6 +117,11 @@ export function sampleAt(
   id: string,
   t: number,
 ): { position: [number, number, number]; rotate: number; tilt: number; roll: number } | undefined {
+  // hasOwn and not a plain lookup: the actor schema allows an id of
+  // "constructor", and that walks up to Object's own, whose `length` of 1
+  // passes a truthiness check and then throws on the first pose that is not
+  // there. An actor the bake does not know must keep its timeline state.
+  if (!Object.hasOwn(table.bodies, id)) return undefined
   const poses = table.bodies[id]
   if (!poses?.length) return undefined
   const at = Math.max(0, t) * table.rate
