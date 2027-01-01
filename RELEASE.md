@@ -41,7 +41,12 @@ so code that runs there reaches npm whether or not it can read a secret, and
 npm only offers a trusted-publisher rule on a package that already exists, and
 the workflow publishes with provenance from a tag — which leaves the first
 publish with nowhere to come from. Reserve the name by hand, once, logged in
-to npm:
+to npm.
+
+`formercial` is already reserved: `0.0.0` is the placeholder, and the
+`0.0.0-stage` beside it is npm's own staged-publishing artefact, not ours. What
+follows is for a package this repository has yet to publish under, and the
+command refuses to run against a name that exists.
 
 ```bash
 pnpm exec kick formercial reserve-npm --dry-run   # what would be published
