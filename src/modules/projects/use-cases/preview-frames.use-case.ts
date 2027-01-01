@@ -6,6 +6,8 @@
 // encode is how an agent ends up unable to tell a good scene from one where
 // the text is clipped and the 3D canvas is a black rectangle.
 import { Inject, Service } from '@forinda/kickjs'
+import { FormercialSettings } from '@/core/settings'
+import type { Registry } from '@/core/render/registry'
 import { FORMATS, type Format } from '@/core/project/project'
 import { resolveTimeline } from '@/core/project/timeline'
 import { formatToken } from '@/core/render/render-project'
@@ -13,7 +15,7 @@ import { openRenderPage } from '@/core/render/render-page'
 import { clipLengths } from '@/core/voice/voice-project'
 import { sceneNeeds } from '@/player/player'
 import type { Workspace } from '@/core/storage/workspace'
-import { WORKSPACE } from '../tokens'
+import { REGISTRY, WORKSPACE } from '../tokens'
 
 /** Where previews are kept, beside the renders rather than among the sources. */
 export const PREVIEW_DIR = 'previews'
@@ -36,7 +38,10 @@ export type PreviewShot = { at: number; path: string; scene?: string }
 
 @Service()
 export class PreviewFramesUseCase {
-  constructor(@Inject(WORKSPACE) private readonly ws: Workspace) {}
+  constructor(
+    @Inject(WORKSPACE) private readonly ws: Workspace,
+    @Inject(REGISTRY) private readonly registry: Registry,
+  ) {}
 
   async execute(
     req: PreviewRequest,
@@ -46,10 +51,15 @@ export class PreviewFramesUseCase {
     const timeline = resolveTimeline(project, clips, sceneNeeds, req.format)
     const times = momentsOf(req, timeline)
     const [width, height] = FORMATS[req.format]
+    // Opened the way the driver that would render this opens it. The
+    // configured driver may need GL flags to get a WebGL context, and without
+    // them a 3D scene renders perfectly and previews as an error.
+    const driver = this.registry.drivers.get(FormercialSettings.get().driver)
     const page = await openRenderPage({
       url: `${req.origin}/p/${req.slug}/render/${formatToken(req.format)}`,
       width,
       height,
+      ...(driver?.page ? { chrome: driver.page } : {}),
     })
     const frames: PreviewShot[] = []
     const problems: Record<string, string> = {}

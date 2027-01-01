@@ -116,6 +116,7 @@ export const chromiumDriver = ({
   needs,
 }: ChromiumDriverSetup): RenderDriver => ({
   name: driverName,
+  ...(chrome ? { page: chrome } : {}),
 
   async check() {
     const missing: string[] = []

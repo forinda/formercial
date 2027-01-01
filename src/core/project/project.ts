@@ -482,6 +482,55 @@ const BUILT_IN_ACTORS = z.discriminatedUnion('kind', [
     color: hex.default('#8aa0b8'),
   }),
   /**
+   * A stream of small things: smoke, sparks, dust, rain, a burst.
+   *
+   * Every particle's place is worked out from its own seed and the time,
+   * with no step from the frame before — so a spark is in the same place on
+   * frame 300 whether or not frame 299 was ever drawn, which is what lets a
+   * render draw its frames in any order and in pieces.
+   */
+  z.strictObject({
+    ...actorBase,
+    kind: z.literal('particles'),
+    /** How many are alive at once. */
+    count: z.number().int().min(1).max(400).default(80),
+    /** How long one lives, in seconds, before it starts again. */
+    life: positive.max(30).default(1.6),
+    /** How fast they leave, in units a second. */
+    speed: positive.max(50).default(1.2),
+    /** How wide the spray is, in degrees: 0 is a beam, 360 is every way. */
+    spread: z.number().min(0).max(360).default(45),
+    /** Which way it points before the spread opens it up. */
+    direction: vec3.default([0, 1, 0]),
+    /** Pull along the vertical, in units a second squared: negative falls. */
+    gravity: z.number().min(-50).max(50).default(-1),
+    /** How far from the middle they start. */
+    spawn: z.number().min(0).max(20).default(0),
+    /** How big one is when it is born. */
+    size: positive.max(10).default(0.12),
+    /** How big it is when it dies, as a share of `size`: 0 shrinks away. */
+    growTo: z.number().min(0).max(10).default(1),
+    color: hex.default('#f2c14e'),
+    /** Fades out over its life, rather than blinking out at the end. */
+    fade: z.boolean().default(true),
+    /**
+     * They add their light together, as sparks and fire do.
+     *
+     * Off for smoke, dust and rain: two puffs of additive smoke over each
+     * other come out white.
+     */
+    glow: z.boolean().default(true),
+    /**
+     * They all start together, instead of spread through the life.
+     *
+     * A burst on impact, rather than a stream that has been going since the
+     * scene began.
+     */
+    burst: z.boolean().default(false),
+    /** The seed the directions come from: change it for a different spray. */
+    seed: z.number().int().min(0).max(9999).default(1),
+  }),
+  /**
    * A graph of one actor's motion, drawn beside it as it happens.
    *
    * The plot is the second half of a physics explanation: the ball rises and
@@ -1553,6 +1602,10 @@ export function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
     )
   // Every point is a sample of the whole stage, and a speed is two of them.
   if (a.kind === 'plot') return LABEL_COST + a.points * (a.quantity === 'speed' ? 6_000 : 2_000)
+  // Two triangles each, but every one is a draw-time transform and a
+  // texture's worth of overdraw, so they are charged well above their
+  // vertices.
+  if (a.kind === 'particles') return a.count * 900
   if (a.kind === 'person') return 10_000
   if (a.kind === 'building') return 5_000 + (a.label ? LABEL_COST : 0)
   if (a.kind === 'car') return 5_000
