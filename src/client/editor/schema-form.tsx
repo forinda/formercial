@@ -17,14 +17,31 @@ import { Select } from '@/client/components/ui/select'
 import { Textarea } from '@/client/components/ui/textarea'
 import { Field, JsonField } from './field'
 
-type Json = { type?: string; enum?: unknown[]; items?: Json; description?: string }
+type Json = {
+  type?: string
+  enum?: unknown[]
+  items?: Json
+  title?: string
+  description?: string
+  minimum?: number
+  maximum?: number
+}
 type Shape = { properties?: Record<string, Json>; required?: string[] }
 
 /** Sentence case from a schema key, so `strokeWidth` reads as `Stroke width`. */
-const labelFor = (key: string) =>
+const sentence = (key: string) =>
   key
     .replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`)
     .replace(/^./, (c) => c.toUpperCase())
+
+/**
+ * What to call this field. `title` first: a schema saying `.meta({ title: 'URL' })`
+ * means it, and a name derived from the key would read as `Url`. This is why
+ * there is no `editor: { fields }` override — zod already carries a label, a
+ * description and a field order, and a second place to say the same thing is a
+ * second place for them to disagree.
+ */
+const labelFor = (key: string, field: Json) => field.title ?? sentence(key)
 
 /**
  * The block's own options, as JSON Schema. `unrepresentable: 'any'` keeps a
@@ -63,7 +80,11 @@ export function SchemaForm({
     <>
       {props.map(([key, field]) => {
         const at = `${id}-${key}`
-        const label = labelFor(key)
+        const label = labelFor(key, field)
+        // `.describe('...')` on the schema, shown under the control rather than
+        // dropped: for a block nobody wrote a form for, it is the only place an
+        // author can say what an option does.
+        const hint = field.description
         const current = value[key]
 
         if (field.enum) {
@@ -73,7 +94,7 @@ export function SchemaForm({
           // for numbers, strings and a mix of both.
           const options = field.enum
           return (
-            <Field id={at} key={key} label={label}>
+            <Field hint={hint} id={at} key={key} label={label}>
               <Select
                 id={at}
                 value={String(
@@ -96,9 +117,14 @@ export function SchemaForm({
 
         if (field.type === 'number' || field.type === 'integer')
           return (
-            <Field id={at} key={key} label={label}>
+            <Field hint={hint} id={at} key={key} label={label}>
               <Input
                 id={at}
+                // `.min()` and `.max()` reach JSON Schema as bounds: the stepper
+                // and the browser's own check then agree with what the schema
+                // will accept, instead of the save being the first refusal.
+                max={field.maximum}
+                min={field.minimum}
                 type="number"
                 value={current === undefined ? '' : String(current)}
                 // Empty means "not set", not zero: a cleared field must not
@@ -112,7 +138,7 @@ export function SchemaForm({
 
         if (field.type === 'boolean')
           return (
-            <Field id={at} key={key} label={label}>
+            <Field hint={hint} id={at} key={key} label={label}>
               <input
                 id={at}
                 type="checkbox"
@@ -124,7 +150,7 @@ export function SchemaForm({
 
         if (field.type === 'string')
           return (
-            <Field id={at} key={key} label={label}>
+            <Field hint={hint} id={at} key={key} label={label}>
               <Input
                 id={at}
                 value={String(current ?? '')}
@@ -143,7 +169,7 @@ export function SchemaForm({
 
         if (lineEditable)
           return (
-            <Field id={at} key={key} label={`${label} (one per line)`}>
+            <Field hint={hint} id={at} key={key} label={`${label} (one per line)`}>
               <Textarea
                 id={at}
                 rows={4}
@@ -164,6 +190,7 @@ export function SchemaForm({
         // draft on screen.
         return (
           <JsonField
+            hint={hint}
             id={at}
             key={key}
             label={`${label} (JSON)`}
