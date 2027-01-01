@@ -217,6 +217,13 @@ export function commands(ctx: CliContext) {
       const voice = registry.voices.get('edge-tts')!
       const canVoice = (await voice.check()).ok
       if (!canVoice) ctx.log('edge-tts not found: rendering with the clips already made')
+      const aligner = await firstAligner(registry)
+      // Before the page is served, not after: startPage bakes the clips it
+      // reads into the page the browser draws from, so a recording aligned
+      // after that point would have had its old estimated word times burned
+      // into this render and only the next one would show the real ones.
+      if (canVoice || aligner)
+        await voiceProject(ws, slug, canVoice ? voice : undefined, { aligner })
       const app = opts.origin
         ? { origin: opts.origin, stop() {} }
         : await startPage(ctx.projectRoot, root, slug, ws)
@@ -233,7 +240,7 @@ export function commands(ctx: CliContext) {
             voice: canVoice ? voice : undefined,
             // Optional by design: without one a recording's words are placed
             // from where its speech is, and the render is otherwise the same.
-            aligner: await firstAligner(registry),
+            aligner,
             onProgress: (p) =>
               p.phase === 'frames' &&
               p.frames &&

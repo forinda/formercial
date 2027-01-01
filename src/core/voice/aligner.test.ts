@@ -103,3 +103,28 @@ describe('putting the times where the timeline counts from', () => {
     }
   })
 })
+
+describe('words the clip edges would otherwise swallow', () => {
+  test('a word the recogniser missed at either end still lights', () => {
+    // Reported on #275: the interpolation is bounded by the first and last
+    // words that matched, so a script word before the first match or after the
+    // last had nowhere to go and came back with no span at all.
+    const words = timesFromHeard(
+      ['intro', 'one', 'two', 'three', 'four', 'outro'],
+      heard(['one', 1, 1.3], ['two', 1.3, 1.6], ['three', 1.6, 2], ['four', 2, 2.4]),
+    )!
+    expect(words.map((w) => w.text)).toEqual(['intro', 'one', 'two', 'three', 'four', 'outro'])
+    for (const w of words) expect([w.text, w.end > w.start]).toEqual([w.text, true])
+  })
+
+  test('a word outside the trim is kept at the edge, not collapsed onto it', () => {
+    // The aligner times the whole file and the clip starts where the silence
+    // detector says the speech does; the two disagree by a few milliseconds.
+    // Clamping alone turned such a word into a point, which never lights.
+    const words = shiftInto(heard(['early', 0.1, 0.3], ['mid', 0.5, 0.8], ['late', 4.5, 6]), 0.4, 3)
+    for (const w of words) {
+      expect([w.text, w.end > w.start]).toEqual([w.text, true])
+      expect([w.text, w.start >= 0 && w.end <= 3]).toEqual([w.text, true])
+    }
+  })
+})

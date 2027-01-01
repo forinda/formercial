@@ -37,7 +37,10 @@ export async function renderProject(opts: {
   signal?: AbortSignal
 }): Promise<{ mp4: string; srt: string }> {
   const { ws, slug, format } = opts
-  if (opts.voice) await voiceProject(ws, slug, opts.voice, { aligner: opts.aligner })
+  // An aligner needs no voice provider: a recording is already recorded, and
+  // its words are wanted whether or not this machine can also speak.
+  if (opts.voice || opts.aligner)
+    await voiceProject(ws, slug, opts.voice, { aligner: opts.aligner })
   opts.signal?.throwIfAborted()
   const { project } = await ws.read(slug)
   const clips = await clipLengths(ws, slug, project)

@@ -127,7 +127,23 @@ async function decode(file: string): Promise<Buffer | undefined> {
   const { code, out } = await new Promise<{ code: number; out: Buffer }>((resolve) => {
     const child = execFile(
       'ffmpeg',
-      ['-v', 'error', '-i', file, '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'],
+      [
+        // Local files only, as every other ffmpeg call here does it: a crafted
+        // recording must not be able to make ffmpeg fetch anything.
+        '-protocol_whitelist',
+        'file,pipe',
+        '-v',
+        'error',
+        '-i',
+        file,
+        '-ac',
+        '1',
+        '-ar',
+        String(RATE),
+        '-f',
+        'f32le',
+        '-',
+      ],
       { encoding: 'buffer', timeout: 300_000, maxBuffer: 512 * 1024 * 1024 },
       (error, stdout) =>
         resolve({ code: error ? ((error as { code?: number }).code ?? 1) : 0, out: stdout }),

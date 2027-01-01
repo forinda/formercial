@@ -12,6 +12,7 @@
  * "voice": a provider that can speak usually cannot align, and an aligner
  * cannot speak at all.
  */
+import { withSpans } from '@/core/media/caption-chunks'
 import type { Word } from '@/core/project/timeline'
 import type { Check } from './provider'
 
@@ -29,14 +30,6 @@ export interface Aligner {
    */
   align(file: string, text: string): Promise<Word[] | undefined>
 }
-
-/**
- * The shortest a word may be lit for, in seconds.
- *
- * Short enough to stay out of the way of real timings — a fast word is about
- * a tenth of a second — and long enough to be seen at 30 frames a second.
- */
-const LEAST = 0.08
 
 const norm = (w: string) =>
   w
@@ -127,27 +120,23 @@ export function timesFromHeard(script: string[], heard: Word[]): Word[] | undefi
   }
   // A recogniser sometimes gives a word no length at all, most often the
   // first one: faster-whisper reported "First" as 0.62 to 0.62, with the word
-  // after it also starting at 0.62. A caption lights a word for the span
-  // between its two times, so a word with no span never lights.
-  //
-  // Room after it first, up to where the next word starts, since that is the
-  // direction a word actually runs. When there is none — which is exactly the
-  // case above, the next word starting where this one did — take it from
-  // before instead, down to the end of the word before.
-  for (let i = 0; i < out.length; i++) {
-    const { text, start, end } = out[i]
-    if (end - start >= LEAST) continue
-    const nextStart = out[i + 1]?.start ?? Infinity
-    const grown = Math.min(Math.max(end, start + LEAST), nextStart)
-    const from =
-      grown - start >= LEAST ? start : Math.max(i > 0 ? out[i - 1].end : -Infinity, grown - LEAST)
-    out[i] = { text, start: Number(from.toFixed(3)), end: Number(grown.toFixed(3)) }
-  }
-  return out
+  // after it also starting at 0.62. withSpans gives it room to be seen in.
+  return withSpans(out)
 }
 
-/** The same times, measured from `from` and kept inside a clip `seconds` long. */
+/**
+ * The same times, measured from `from` and kept inside a clip `seconds` long.
+ *
+ * A word can fall outside the clip: the aligner times the whole file, while
+ * the clip starts where the silence detector says the speech does, and the two
+ * do not always agree to the millisecond. Clamping alone turned such a word
+ * into a point — start and end the same — and a word with no span never
+ * lights, so the clip's edge keeps the word rather than swallowing it.
+ */
 export function shiftInto(words: Word[], from: number, seconds: number): Word[] {
   const clamp = (t: number) => Math.max(0, Math.min(seconds, Number((t - from).toFixed(3))))
-  return words.map((w) => ({ text: w.text, start: clamp(w.start), end: clamp(w.end) }))
+  return withSpans(
+    words.map((w) => ({ text: w.text, start: clamp(w.start), end: clamp(w.end) })),
+    { from: 0, to: seconds },
+  )
 }

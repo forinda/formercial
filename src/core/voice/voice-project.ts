@@ -169,7 +169,8 @@ async function alignRecordings(
 export async function voiceProject(
   ws: Workspace,
   slug: string,
-  provider: VoiceProvider,
+  /** Left out where none can run here: recordings are still aligned. */
+  provider: VoiceProvider | undefined,
   opts: {
     only?: string
     onProgress?: (done: number, total: number) => void
@@ -184,12 +185,17 @@ export async function voiceProject(
   // Only what this call makes: clipLengths has already levelled what it found,
   // and a second pass over those would add the scene's gain to itself.
   const fresh: Record<string, Clip | undefined> = {}
-  const todo = project.scenes.filter(
-    (s) => (!opts.only || s.id === opts.only) && s.spoken.trim() && !clips[s.id],
-  )
+  const todo = provider
+    ? project.scenes.filter(
+        (s) => (!opts.only || s.id === opts.only) && s.spoken.trim() && !clips[s.id],
+      )
+    : []
   let done = 0
   for (const scene of todo) {
     opts.onProgress?.(done++, todo.length)
+    // `todo` is empty without a provider, so this never fires; it is how the
+    // type checker learns that.
+    if (!provider) break
     if (scene.voice === 'recording' && (await ws.stat(slug, recordingPath(scene.id)))) continue
     const text = scene.spoken.trim()
     const path = ttsPath(scene.id)
