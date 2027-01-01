@@ -48,7 +48,34 @@ projects/my-product/renders/
 - **Captions:** when on, they're drawn into the picture. The `.srt` then goes in `renders/srt/`, ready to upload. It isn't beside the video because players like VLC and mpv load a same-named `.srt` automatically, which would show the captions twice.
 - **Captions follow the voice:** edge-tts reports when each word is said, so each piece of a caption shows while its words are spoken, in the picture and in the `.srt`. Turn on **Light each word as it's said** (`"captionStyle": "words"`) to light the word being spoken too. Clips voiced before this have no word times: change the line, or delete `voice/.made.json`, to voice them again.
 
-  A scene you recorded yourself reports no word times at all, so its words are estimated from their length — every word costs something to say before its letters do. The estimate is kept inside each piece of the caption, so it cannot drift across a scene, but it is an estimate: where a word has to land exactly, let edge-tts say the line.
+  A scene you recorded yourself reports no word times at all: a microphone does not say when each word was spoken. Its words are placed from where the speech is instead. ffmpeg already measures the silence in a recording to trim the dead air off each end, and the same measurement says where every pause in the middle is, so the words are spread across the speech and not across the pauses. Inside one run of speech a word still takes time in proportion to its length — every word costs something to say before its letters do.
+
+  What that fixes is the case that looked broken: a take with a two-second breath in it used to have four words said into the silence, each lit before it was spoken and every word after it early for the rest of the scene. Now nothing is lit while nobody is speaking. On a real recording with a 3.1 second pause, the first word of the second phrase moved from 2.62s, where the speaker was silent, to 4.48s, where they say it.
+
+  It is still not forced alignment: it knows where the speech is, not what was said in it, so within a run the timing is a guess. For exact times, install an aligner.
+
+### An aligner, for exact word times
+
+An aligner listens to a recording and says when each word in it was spoken. It is optional, like ffmpeg and Chromium it is not an npm dependency, and nothing downloads it on your behalf. Without one a recording's words are placed from where its speech is, as above, and everything else about the render is the same.
+
+The built-in one is [faster-whisper](https://github.com/SYSTRAN/faster-whisper):
+
+```sh
+uv venv --python 3.12 ~/.local/share/formercial-aligner/.venv
+uv pip install --python ~/.local/share/formercial-aligner/.venv/bin/python faster-whisper
+```
+
+`formercial doctor` then lists it under `Aligners (optional)`. Set `FORMERCIAL_ALIGNER` to point at a different interpreter, and `FORMERCIAL_ALIGNER_MODEL` to load a model other than `base`.
+
+The recording is decoded by ffmpeg and handed over as samples, so no second audio library has to read your formats, and the alignment happens once, beside making the spoken clips, not on every read: the word times are kept in `voice/.made.json` under a stamp of the recording and the line, exactly as a generated clip's are, and go stale the moment you re-record the take.
+
+What is put on screen is always your script, never what the recogniser heard — its words are used only for their times, matched onto your line. A word it missed is placed between the two around it. If it recognises too little to trust, nothing is aligned and the words fall back to the speech's shape.
+
+```
+                     estimate     aligner
+  sentence          0.97-1.38   0.74-1.22
+  And               4.48-4.70   4.08-4.56
+```
 - **Subtitles without burned-in captions:** with captions off, the `.srt` sits beside the MP4, so players do load it. Each cue runs while its line is spoken.
 
 Git ignores renders, and everything else in the default `projects/` folder except the example project. To keep your commercials in version control, point [`FORMERCIAL_PROJECTS`](../reference/configuration) at a folder in your own repository.

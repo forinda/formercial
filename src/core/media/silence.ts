@@ -2,6 +2,7 @@
 // someone speaks and after they stop, and how far its level sits from the one
 // everything else arrives at. The file itself is never rewritten, so both can
 // be measured again, adjusted by hand, or ignored.
+import { type Run, readSpeechRuns } from './speech-words'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
@@ -101,11 +102,29 @@ export function readSilence(log: string, seconds: number): Trim {
 
 /** Measure a recording's dead air with ffmpeg, without touching the file. */
 export async function measureTrim(file: string, seconds: number): Promise<Trim> {
-  if (!(seconds > 0) || seconds > LONGEST) return { start: 0, end: seconds }
+  return (await measureSilence(file, seconds)).trim
+}
+
+/**
+ * One silencedetect pass, read twice.
+ *
+ * The trim wants the silence at each end; placing a recording's words wants
+ * every silence in the middle as well (#144). Both come out of the same log,
+ * so asking for the second costs no further pass over the audio.
+ */
+export async function measureSilence(
+  file: string,
+  seconds: number,
+): Promise<{ trim: Trim; runs: Run[] }> {
+  if (!(seconds > 0) || seconds > LONGEST)
+    return {
+      trim: { start: 0, end: seconds },
+      runs: seconds > 0 ? [{ start: 0, end: seconds }] : [],
+    }
   // silencedetect reports on stderr, and the shared run() helper resolves with
   // stdout — which for this command is empty, so it has to be read directly.
   const log = await report(file, `silencedetect=noise=${FLOOR}:d=${HOLD}`)
-  return readSilence(log, seconds)
+  return { trim: readSilence(log, seconds), runs: readSpeechRuns(log, seconds) }
 }
 
 /**

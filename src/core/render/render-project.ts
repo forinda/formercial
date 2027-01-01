@@ -11,6 +11,7 @@ import { musicBeds } from '@/core/media/music'
 import type { Format } from '@/core/project/project'
 import { FormercialSettings } from '@/core/settings'
 import { resolveTimeline } from '@/core/project/timeline'
+import type { Aligner } from '@/core/voice/aligner'
 import type { VoiceProvider } from '@/core/voice/provider'
 import { clipLengths, voiceProject } from '@/core/voice/voice-project'
 import { withWorkdir } from '@/core/storage/workdir'
@@ -30,11 +31,16 @@ export async function renderProject(opts: {
   /** The app's origin, e.g. http://127.0.0.1:3000 — the render page lives under it. */
   origin: string
   voice?: VoiceProvider
+  /** Word times for recordings, when one can run here. */
+  aligner?: Aligner
   onProgress?: (p: RenderProgress) => void
   signal?: AbortSignal
 }): Promise<{ mp4: string; srt: string }> {
   const { ws, slug, format } = opts
-  if (opts.voice) await voiceProject(ws, slug, opts.voice)
+  // An aligner needs no voice provider: a recording is already recorded, and
+  // its words are wanted whether or not this machine can also speak.
+  if (opts.voice || opts.aligner)
+    await voiceProject(ws, slug, opts.voice, { aligner: opts.aligner })
   opts.signal?.throwIfAborted()
   const { project } = await ws.read(slug)
   const clips = await clipLengths(ws, slug, project)

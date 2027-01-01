@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { alignWords, captionChunks, estimateWords } from './caption-chunks'
+import { alignWords, captionChunks, estimateWords, withSpans, wordState } from './caption-chunks'
 
 describe('captionChunks', () => {
   test('a short caption stays whole, for all its time', () => {
@@ -122,5 +122,48 @@ describe('word times for a voice that reports none', () => {
     const [piece] = captionChunks('Hello there', 3, 70, said)
     expect(piece.words?.[0]).toMatchObject({ start: 0.5, end: 0.9 })
     expect(piece.words?.[1]).toMatchObject({ start: 1.4, end: 1.9 })
+  })
+})
+
+describe('what is lit while a word is said', () => {
+  const word = { text: 'two', start: 0.889, end: 1.778 }
+
+  test('a word holds through the gap before the next one', () => {
+    // A synthetic voice leaves 13 to 52 milliseconds between words; a
+    // highlight that went dark in each would blink through every caption.
+    expect(wordState(word, 1.8, 1.79)).toBe('on')
+  })
+
+  test('a word does not hold across a pause', () => {
+    // It used to: the word was lit until the next one started, so the last
+    // word before a three-second pause stayed lit for the whole pause, which
+    // is the thing measured word times were added to stop.
+    expect(wordState(word, 5, 2.5)).toBe('said')
+    expect(wordState(word, 5, 4.4)).toBe('said')
+  })
+
+  test('a word is still lit for its own span', () => {
+    expect(wordState(word, 5, 1.0)).toBe('on')
+    expect(wordState(word, 5, 0.5)).toBe('coming')
+  })
+})
+
+describe('a word with nothing behind it to take room from', () => {
+  test('it takes room off the word after instead', () => {
+    // At the very start of a clip there is nothing in front to borrow, so
+    // without this the word stays at zero seconds long and never lights.
+    const words = withSpans(
+      [
+        { text: 'first', start: 0, end: 0 },
+        { text: 'half', start: 0, end: 0.1 },
+        { text: 'of', start: 0.1, end: 0.3 },
+      ],
+      { from: 0, to: 1 },
+    )
+    for (const w of words) expect([w.text, w.end > w.start]).toEqual([w.text, true])
+    expect(words[0].start).toBe(0)
+    // Neither is pushed outside the clip, and they stay in order.
+    for (let i = 1; i < words.length; i++)
+      expect([i, words[i].start >= words[i - 1].start]).toEqual([i, true])
   })
 })

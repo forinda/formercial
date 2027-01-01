@@ -56,7 +56,10 @@ const custom = (script: string) => ({
   scenes: [{ id: 'c', kind: 'custom', caption: '', script }],
 })
 
-describe('mcp tools', () => {
+// Every one of these boots the app and drives a tool through it, which does not
+// reliably fit in the default five seconds once the suite is running enough
+// files to contend for cores. See the note in projects.test.ts.
+describe('mcp tools', { timeout: 30_000 }, () => {
   test('finds an icon and adds it to the project', async () => {
     const { call } = await boot()
     const { json: created } = await call('create_project', { name: 'Icons' })

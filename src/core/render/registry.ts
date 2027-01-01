@@ -9,11 +9,17 @@ import '@/fonts.config'
 import '@/presets.config'
 import '@/themes.config'
 import { edgeTts } from '@/core/voice/edge-tts'
+import type { Aligner } from '@/core/voice/aligner'
 import type { Check, VoiceProvider } from '@/core/voice/provider'
+import { whisperAligner } from '@/core/voice/whisper-aligner'
 import { chromiumFfmpeg, chromiumNvenc } from './chromium-ffmpeg'
 import type { RenderDriver } from './driver'
 
-export type FormercialConfig = { drivers?: RenderDriver[]; voices?: VoiceProvider[] }
+export type FormercialConfig = {
+  drivers?: RenderDriver[]
+  voices?: VoiceProvider[]
+  aligners?: Aligner[]
+}
 
 /**
  * A render driver of your own.
@@ -34,7 +40,25 @@ export function defineVoice(spec: VoiceProvider & { api: number }): VoiceProvide
   checkApi('voice provider', spec.name, spec.api)
   return spec
 }
-export type Registry = { drivers: Map<string, RenderDriver>; voices: Map<string, VoiceProvider> }
+
+/**
+ * An aligner of your own: word times for audio that already exists.
+ *
+ * Separate from a voice provider because the two share nothing but the word:
+ * one speaks and reports when it spoke, the other listens to speech it did
+ * not make. See defineDriver for `api` and the name.
+ */
+export function defineAligner(spec: Aligner & { api: number }): Aligner {
+  checkPluginId('aligner', spec.name)
+  checkApi('aligner', spec.name, spec.api)
+  return spec
+}
+
+export type Registry = {
+  drivers: Map<string, RenderDriver>
+  voices: Map<string, VoiceProvider>
+  aligners: Map<string, Aligner>
+}
 
 export const defineConfig = (config: FormercialConfig): FormercialConfig => config
 
@@ -54,6 +78,7 @@ export function createRegistry(config: FormercialConfig): Registry {
   return {
     drivers: byName('render drivers', [chromiumFfmpeg, chromiumNvenc, ...(config.drivers ?? [])]),
     voices: byName('voice providers', [edgeTts, ...(config.voices ?? [])]),
+    aligners: byName('aligners', [whisperAligner, ...(config.aligners ?? [])]),
   }
 }
 
@@ -68,4 +93,17 @@ export async function voiceReport(reg: Registry): Promise<{ name: string; check:
   return Promise.all(
     [...reg.voices.values()].map(async (v) => ({ name: v.name, check: await v.check() })),
   )
+}
+
+/** The same, for aligners. None installed is not a problem, only less accuracy. */
+export async function alignerReport(reg: Registry): Promise<{ name: string; check: Check }[]> {
+  return Promise.all(
+    [...reg.aligners.values()].map(async (a) => ({ name: a.name, check: await a.check() })),
+  )
+}
+
+/** The first aligner that can run here, or nothing. */
+export async function firstAligner(reg: Registry): Promise<Aligner | undefined> {
+  for (const aligner of reg.aligners.values()) if ((await aligner.check()).ok) return aligner
+  return undefined
 }

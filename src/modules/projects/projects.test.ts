@@ -297,7 +297,11 @@ describe('projects api', () => {
     expect(res.headers['x-content-type-options']).toBe('nosniff')
   })
 
-  describe('fonts from a link', () => {
+  // Each of these boots the whole app and serves a stylesheet through it, which
+  // does not fit in the default five seconds once the suite is running enough
+  // files to contend for cores: adding a single unrelated test file elsewhere
+  // in the repo was enough to time one of them out, a different one each run.
+  describe('fonts from a link', { timeout: 30_000 }, () => {
     const WOFF2 = new Uint8Array([0x77, 0x4f, 0x46, 0x32, 1])
     const TTF = new Uint8Array([0, 1, 0, 0, 1])
 
@@ -389,7 +393,7 @@ describe('projects api', () => {
     })
   })
 
-  test('serves an icon preview from this app, not from Iconify', async () => {
+  test('serves an icon preview from this app, not from Iconify', { timeout: 30_000 }, async () => {
     // The editor shows these beside search results. They have to come from
     // here: the app's policy refuses an image from another origin, and an
     // allowance for one would be somewhere a project's own code could send
