@@ -34,7 +34,7 @@
     "start": "kick start",
     "test": "vitest run --passWithNoTests && pnpm test:scripts",
     "docs:dev": "pnpm docs:shared && vite --config site/vite.config.ts",
-    "docs:build": "pnpm docs:shared && vite build --config site/vite.config.ts",
+    "docs:build": "pnpm docs:shared && vite build --config site/vite.config.ts && node scripts/docs-flat.mjs",
     "docs:preview": "vite preview --config site/vite.config.ts",
     "test:scripts": "node --test \"scripts/*.test.mjs\"",
     "release": "node scripts/release.mjs",
