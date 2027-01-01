@@ -12,6 +12,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { LATHE_MAX_SAMPLES } from '@/core/project/project'
 import type { BlockCtx } from '../blocks'
 import { type Built, actorBuilder, registerActorBuilder } from './actors'
+import { buildFlow } from './flow'
 import { isDecoderUrl, modelMayLoad } from './model-url'
 import { CLIPS, makePerson } from './person'
 import {
@@ -588,6 +589,7 @@ forKind('disc', (a) => {
 })
 forKind('lathe', (a, ctx) => buildLathe(a, ctx.theme.fonts.display, ctx.theme.fonts.body))
 forKind('road', (a) => buildRoad(a))
+forKind('flow', (a) => buildFlow(a))
 forKind('building', (a, ctx) => buildBuilding(a, ctx.theme.fonts.display))
 forKind('car', (a) => buildCar(a.color))
 forKind('person', (a) => buildPerson(a))
@@ -808,7 +810,7 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
 
   return (seconds: number) => {
     const state = stageAt(b, seconds)
-    for (const { actor, root, update, mixer } of built) {
+    for (const { actor, root, update, mixer, tick } of built) {
       const s = state.actors.get(actor.id)!
       root.position.set(...s.position)
       // YXZ and not three's default XYZ: turn, then tilt, then roll, which is
@@ -822,6 +824,8 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
       root.visible = s.visible
       update?.(s)
       mixer?.pose(s.clip)
+      // Scene time, not a step: what it sets is a function of this moment.
+      tick?.(seconds)
     }
     // `size` and `fov` describe the 16:9 picture. Other shapes keep the same width,
     // so nothing is cut off the sides of a tall frame.

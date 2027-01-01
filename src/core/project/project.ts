@@ -336,6 +336,36 @@ const BUILT_IN_ACTORS = z.discriminatedUnion('kind', [
     length: positive.max(1000).default(90),
     width: positive.max(1000).default(6),
   }),
+  /**
+   * Something moving along a path: traffic through pipes, a request through
+   * services, water in a channel, current in a circuit.
+   *
+   * The tube does not move. What moves is the pattern drawn on it, offset as a
+   * function of time — closed form, no state, nothing to step. That is what
+   * makes it safe here: a frame of it depends on nothing but its own time, so
+   * it can be drawn in any order, which a simulation could not promise.
+   */
+  z.strictObject({
+    ...actorBase,
+    kind: z.literal('flow'),
+    /** The path it runs along, as points it is smoothed through. */
+    path: z.array(vec3).min(2).max(200),
+    radius: positive.max(20).default(0.12),
+    /** World units a second. Negative runs the other way. */
+    speed: z.number().min(-100).max(100).default(1),
+    /** `dash`: discrete packets. `stream`: continuous current. */
+    pattern: z.enum(['dash', 'stream']).default('dash'),
+    /** How long one packet, or one band of the current, is. */
+    step: positive.max(100).default(0.8),
+    /** What is moving. */
+    color: hex.default('#7fd1b9'),
+    /** The pipe it moves through; left out, there is no pipe, only the flow. */
+    pipe: hex.optional(),
+    /** How strongly the moving part lights itself, so it reads on a dark set. */
+    glow: z.number().min(0).max(5).default(1.5),
+    /** Joins the last point back to the first: a loop, a circuit, a ring main. */
+    closed: z.boolean().default(false),
+  }),
   z.strictObject({
     ...actorBase,
     kind: z.literal('building'),
@@ -1069,6 +1099,8 @@ function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
     return Math.min(a.profile.length * 12, LATHE_MAX_SAMPLES) * 129 + label
   }
   if (a.kind === 'road') return Math.max(2_000, Math.ceil(a.length / 4) * 24)
+  // A tube around the path, plus the same again when it runs inside a pipe.
+  if (a.kind === 'flow') return a.path.length * (a.pipe ? 2_400 : 1_200)
   if (a.kind === 'person') return 10_000
   if (a.kind === 'building') return 5_000 + (a.label ? LABEL_COST : 0)
   if (a.kind === 'car') return 5_000

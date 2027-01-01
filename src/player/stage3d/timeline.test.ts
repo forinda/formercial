@@ -197,6 +197,37 @@ describe('stage3d timeline', () => {
     expect(() => block(Array.from({ length: 501 }, (_, i) => box(i)))).toThrow()
     const spin = { kind: 'lathe', id: 'l', profile: Array.from({ length: 201 }, () => [1, 1]) }
     expect(() => block([spin])).toThrow()
+    // A flow is a tube built per point of its path, so the path is bounded too.
+    const path = (n: number) => Array.from({ length: n }, (_, i) => [i, 0, 0])
+    expect(() => block([{ kind: 'flow', id: 'f', path: path(2) }])).not.toThrow()
+    expect(() => block([{ kind: 'flow', id: 'f', path: path(201) }])).toThrow()
+    expect(() => block([{ kind: 'flow', id: 'f', path: path(1) }])).toThrow()
+  })
+
+  test('a flow has defaults for everything but its path', () => {
+    const [actor] = block([
+      {
+        kind: 'flow',
+        id: 'f',
+        path: [
+          [0, 0, 0],
+          [3, 1, 0],
+        ],
+      },
+    ]).actors
+    expect(actor).toMatchObject({
+      kind: 'flow',
+      radius: 0.12,
+      speed: 1,
+      pattern: 'dash',
+      step: 0.8,
+      closed: false,
+      // Placed and turned like every other actor.
+      position: [0, 0, 0],
+      scale: 1,
+    })
+    // No pipe unless one is asked for: a flow on its own is the common case.
+    expect(actor).not.toHaveProperty('pipe')
   })
 
   test('limits the total a project asks for, across all its parts', () => {
