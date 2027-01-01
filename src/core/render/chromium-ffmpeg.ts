@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { audioGraph } from '@/core/media/audio'
+import { audioGraph, type GraphBed } from '@/core/media/audio'
 import { hasCommand, probeSeconds, run } from '@/core/media/media'
 import { FORMATS } from '@/core/project/project'
 import { toSrt } from '@/core/media/srt'
@@ -190,17 +190,30 @@ export const chromiumDriver = ({
     // byte back to mux the sound, and deleted it — twice the bytes and twice
     // the peak disk to produce a file that was thrown away.
     const clips = audioGraph(job.timeline).inputs
-    const bed = job.music ? await bedPlan(join(dir, job.music.path), total) : undefined
-    const graph = audioGraph(
-      job.timeline,
-      job.music && {
-        input: clips.length + 1,
-        volume: job.music.volume,
-        duck: job.music.duck,
-        copies: bed!.copies,
-        overlap: bed!.overlap,
-      },
-    )
+    // Each cue is planned over its own span, not over the whole video: a
+    // thirty-second sting under a ten-minute lesson needs one copy of itself,
+    // not twenty.
+    const cues: { plan: Awaited<ReturnType<typeof bedPlan>>; file: string }[] = []
+    const beds: GraphBed[] = []
+    let nextInput = clips.length + 1
+    for (const cue of job.music ?? []) {
+      const file = join(dir, cue.path)
+      const plan = await bedPlan(file, cue.to - cue.from)
+      cues.push({ plan, file })
+      beds.push({
+        input: nextInput,
+        volume: cue.volume,
+        duck: cue.duck,
+        copies: plan.copies,
+        overlap: plan.overlap,
+        from: cue.from,
+        to: cue.to,
+        fadeIn: cue.fadeIn,
+        fadeOut: cue.fadeOut,
+      })
+      nextInput += plan.copies > 1 ? plan.copies : 1
+    }
+    const graph = audioGraph(job.timeline, beds.length ? beds : undefined)
     // tmix averages the last `sub` captures at every capture, so a delivered
     // frame covers its whole interval instead of one instant of it.
     //
@@ -234,11 +247,10 @@ export const chromiumDriver = ({
       ...clips.flatMap((c) => ['-i', join(dir, c)]),
     ]
     const musicInputs: string[] = []
-    if (job.music) {
-      const file = join(dir, job.music.path)
+    for (const { plan, file } of cues) {
       // One input per crossfaded copy; the demuxer loop is the fallback only.
-      if (bed!.copies > 1) for (let i = 0; i < bed!.copies; i++) musicInputs.push('-i', file)
-      else if (bed!.loop) musicInputs.push('-stream_loop', '-1', '-i', file)
+      if (plan.copies > 1) for (let i = 0; i < plan.copies; i++) musicInputs.push('-i', file)
+      else if (plan.loop) musicInputs.push('-stream_loop', '-1', '-i', file)
       else musicInputs.push('-i', file)
     }
     inputs.push(...musicInputs)

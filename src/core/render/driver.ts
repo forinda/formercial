@@ -24,7 +24,19 @@ export interface RenderJob {
   /** The render page for this project and format (it implements window.formercial). */
   renderUrl: string
   /** Music file, relative to the work folder. */
-  music?: { path: string; volume: number; duck: number }
+  /**
+   * The music, as cues already placed on the timeline: each with the file to
+   * read, where it starts and stops in seconds, and its own level and fades.
+   */
+  music?: {
+    path: string
+    volume: number
+    duck: number
+    from: number
+    to: number
+    fadeIn: number
+    fadeOut: number
+  }[]
   project: Project
 }
 
