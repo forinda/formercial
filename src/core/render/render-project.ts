@@ -52,6 +52,7 @@ export async function renderProject(opts: {
       project,
       withPlacedSounds(project, resolveTimeline(project, clips, sceneNeeds, format), format),
     ),
+    format,
   )
   // One copy of each file, however many times it is used: a sound played on
   // every cut would otherwise be staged once per cut.
@@ -64,7 +65,7 @@ export async function renderProject(opts: {
     ...sfxFilesFor(timeline).map((name) => ({ path: sfxPath(name), bytes: sfxWav(name) })),
     // Built from the block's own source, so unlike the transition sounds there
     // is no fixed set of them: the path is a hash of the source and the speed.
-    ...typingFilesFor(project),
+    ...typingFilesFor(project, format),
   ]
   const stored = new Set(made.map((f) => f.path))
   const inputs: WorkFile[] = [

@@ -12,12 +12,15 @@
  * costs one tap, however long the typing runs.
  *
  * What a key lands on is already decided elsewhere and is not guessed here:
- * `editorView` shows `floor(since * cps)` characters, so character `i` appears
- * at `i / cps` seconds. The sound is that same arithmetic, which is why it
- * stays in step with the picture at any `cps` and needs nothing stored.
+ * `editorView` shows `floor(since * cps)` *characters*, which is a count and
+ * not an index — nothing is on screen at zero, and the first character arrives
+ * at `1 / cps`. So the key at index `i` is heard at `(i + 1) / cps`, as the
+ * character it types appears rather than an interval before it. The sound is
+ * that same arithmetic, which is why it stays in step at any `cps` with
+ * nothing stored.
  */
 import { createHash } from 'node:crypto'
-import type { Project } from '@/core/project/project'
+import { type Format, type Project, shownIn } from '@/core/project/project'
 import type { Timeline, TimelineSound } from '@/core/project/timeline'
 // The block's own default, not a copy of it: the keys have to land where the
 // characters land, and two constants that must agree will eventually not.
@@ -102,22 +105,29 @@ function voiceFor(ch: string): { dur: number; cut: number; gain: number } {
  * — while the whole track stays a pure function of the source and the speed.
  * Two renders of one project produce the same bytes.
  */
-export function typingWav(source: string, cps: number): Uint8Array {
+export function typingWav(source: string, cps: number, until?: number): Uint8Array {
   // Sliced before it is spread: a megabyte of source should not become a
   // megabyte-long array on its way to being thrown away.
   const most = Math.max(0, Math.min(MAX_KEYS, Math.floor(MAX_SECONDS * cps)))
   const chars = [...source.slice(0, most)]
   // A little tail so the last key is not clipped by the end of the file.
-  const seconds = chars.length / cps + 0.12
+  // `until` is what stops a block with an `out` ticking on after it has left
+  // the picture: the mixer plays a file whole and applies no block exits, so
+  // the file itself has to end. Keys past the end fall outside the track and
+  // are dropped where it is written, which needs no separate guard.
+  const seconds = Math.min(chars.length / cps, until ?? Infinity) + 0.12
   const track: Samples = new Float64Array(Math.max(1, Math.round(SR * seconds)))
   // Mixed in place, not with `lay`. That copies the whole track per call,
   // which is fine for eight transition sounds and quadratic here: a thousand
   // keys over half a minute is a billion samples copied, seconds of work
   // added to every render. Measured at 70s for a long block before this.
   chars.forEach((ch, i) => {
+    // (i + 1), not i: the first character is on screen at 1 / cps, so a key
+    // at i / cps is heard a whole interval before what it typed appears.
+    const at = (i + 1) / cps
     const { dur, cut, gain } = voiceFor(ch)
     const click = key(dur, cut, 0x1f35 + i * 2654435761)
-    const from = Math.round(SR * (i / cps))
+    const from = Math.round(SR * at)
     for (let k = 0; k < click.length && from + k < track.length; k++)
       track[from + k] += click[k] * gain
   })
@@ -125,12 +135,15 @@ export function typingWav(source: string, cps: number): Uint8Array {
 }
 
 /** Where a block's keys are staged. Content-addressed: the source decides it. */
-export function typingPath(source: string, cps: number): string {
-  const stamp = createHash('sha256').update(`${cps}\u0000${source}`).digest('hex').slice(0, 16)
+export function typingPath(source: string, cps: number, until?: number): string {
+  const stamp = createHash('sha256')
+    .update(`${cps}\u0000${until ?? ''}\u0000${source}`)
+    .digest('hex')
+    .slice(0, 16)
   return `${SFX_DIR}type-${stamp}.wav`
 }
 
-type Typed = { path: string; source: string; cps: number }
+type Typed = { path: string; source: string; cps: number; until?: number }
 
 /**
  * Every editor block that types, with where its keys go.
@@ -139,7 +152,10 @@ type Typed = { path: string; source: string; cps: number }
  * than straight down one source, so its keystroke times are not `i / cps` and
  * would have to come from `runView`. Left for when someone wants it.
  */
-function typedBlocks(project: Pick<Project, 'scenes'>): Map<string, (Typed & { at: number })[]> {
+function typedBlocks(
+  project: Pick<Project, 'scenes'>,
+  format?: Format,
+): Map<string, (Typed & { at: number })[]> {
   const out = new Map<string, (Typed & { at: number })[]>()
   // Spent as the scenes are walked, so `withTypingSfx` and `typingFilesFor`
   // drop exactly the same blocks. If they disagreed, a sound would name a file
@@ -151,16 +167,25 @@ function typedBlocks(project: Pick<Project, 'scenes'>): Map<string, (Typed & { a
     const found: (Typed & { at: number })[] = []
     for (const b of scene.blocks) {
       if (b.type !== 'editor' || b.source.length === 0) continue
+      // A block kept for another shape is never mounted in this one, so it
+      // types nothing here and must not be heard typing either.
+      if (!shownIn(b, format)) continue
       const block = b as Extract<typeof b, { type: 'editor' }>
       const cps = block.cps ?? DEFAULT_CPS
-      const seconds = Math.min(MAX_SECONDS, Math.min(MAX_KEYS, block.source.length) / cps)
+      const at = block.at ?? 0
+      // `out` is block-relative to the scene, like `at`; the keys are relative
+      // to the block, so the gap between them is how long it is on screen.
+      const until = block.out != null && block.out > at ? block.out - at : undefined
+      const length = Math.min(MAX_KEYS, block.source.length) / cps
+      const seconds = Math.min(MAX_SECONDS, until ?? length, length)
       if (seconds > budget) continue
       budget -= seconds
       found.push({
-        path: typingPath(block.source, cps),
+        path: typingPath(block.source, cps, until),
         source: block.source,
         cps,
-        at: block.at ?? 0,
+        until,
+        at,
       })
     }
     if (found.length) out.set(scene.id, found)
@@ -178,9 +203,10 @@ function typedBlocks(project: Pick<Project, 'scenes'>): Map<string, (Typed & { a
 export function withTypingSfx(
   project: Pick<Project, 'sfx' | 'scenes'>,
   timeline: Timeline,
+  format?: Format,
 ): Timeline {
   if (project.sfx === false) return timeline
-  const byScene = typedBlocks(project)
+  const byScene = typedBlocks(project, format)
   if (!byScene.size) return timeline
   return {
     ...timeline,
@@ -208,10 +234,14 @@ export function withTypingSfx(
  */
 export function typingFilesFor(
   project: Pick<Project, 'sfx' | 'scenes'>,
+  format?: Format,
 ): { path: string; bytes: Uint8Array }[] {
   if (project.sfx === false) return []
   const byPath = new Map<string, Typed>()
-  for (const typed of typedBlocks(project).values())
+  for (const typed of typedBlocks(project, format).values())
     for (const t of typed) if (!byPath.has(t.path)) byPath.set(t.path, t)
-  return [...byPath.values()].map((t) => ({ path: t.path, bytes: typingWav(t.source, t.cps) }))
+  return [...byPath.values()].map((t) => ({
+    path: t.path,
+    bytes: typingWav(t.source, t.cps, t.until),
+  }))
 }

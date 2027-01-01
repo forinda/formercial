@@ -51,9 +51,11 @@ describe('the track itself', () => {
     expect(typingWav(SOURCE, 20)).not.toEqual(typingWav(`${SOURCE}x`, 20))
   })
 
-  test('the keys land where the characters do', () => {
-    // `editorView` shows floor(since * cps) characters, so character i appears
-    // at i / cps. If these drift apart the sound stops matching the picture.
+  test('the keys land where the characters appear', () => {
+    // `editorView` shows floor(since * cps) characters — a count, not an
+    // index — so the first is on screen at 1 / cps and character i at
+    // (i + 1) / cps. The earlier version of this test asserted peaks at
+    // i / cps and so agreed with a sound a whole interval early.
     const cps = 10
     const s = samples(typingWav('abcd', cps))
     const loud = (at: number) => {
@@ -63,9 +65,12 @@ describe('the track itself', () => {
         peak = Math.max(peak, Math.abs(s[i]))
       return peak
     }
-    for (let i = 0; i < 4; i++) expect(loud(i / cps)).toBeGreaterThan(2000)
-    // Between two keys at 10 a second there is a clear gap.
-    expect(loud(0.06)).toBeLessThan(loud(0.1) / 4)
+    for (let i = 0; i < 4; i++) expect([i, loud((i + 1) / cps) > 2000]).toEqual([i, true])
+    // Nothing before the first character is on screen, so an extra key at
+    // zero cannot pass.
+    expect(loud(0)).toBeLessThan(loud(1 / cps) / 8)
+    // And a clear gap between two keys at ten a second.
+    expect(loud(0.16)).toBeLessThan(loud(0.2) / 4)
   })
 
   test('no two keys are the same sample', () => {
@@ -199,5 +204,38 @@ describe('the work it is willing to do', () => {
       withTypingSfx(p, timeline()).scenes.flatMap((s) => (s.sounds ?? []).map((x) => x.file)),
     )
     expect(new Set(typingFilesFor(p).map((f) => f.path))).toEqual(asked)
+  })
+})
+
+describe('a block that is not really there', () => {
+  test('an editor kept for another shape is silent in this one', () => {
+    // The player never mounts it, so nothing types; the keys would be a scene
+    // ticking away over an editor that is not on screen.
+    const p = project([editor({ only: ['9:16'] })])
+    expect(withTypingSfx(p, timeline(), '16:9').scenes[0].sounds ?? []).toEqual([])
+    expect(typingFilesFor(p, '16:9')).toEqual([])
+    expect(typingFilesFor(p, '9:16')).toHaveLength(1)
+  })
+
+  test('the keys stop when the editor exits', () => {
+    // The mixer plays a file whole and applies no block exits, so a track
+    // longer than the block outlives it on screen.
+    const long = 'z'.repeat(40)
+    const whole = typingWav(long, 2)
+    const cut = typingWav(long, 2, 1)
+    expect(cut.length).toBeLessThan(whole.length)
+    expect(samples(cut).length / SR).toBeLessThan(1.3)
+  })
+
+  test('an exit changes the file, not just the placement', () => {
+    // Two blocks with the same source and speed but different exits are two
+    // different sounds, so they cannot share one staged file.
+    const p = project([editor({ at: 0, out: 2 }), editor({ at: 4 })])
+    expect(typingFilesFor(p)).toHaveLength(2)
+  })
+
+  test('an out before the block starts is not an exit', () => {
+    const p = project([editor({ at: 5, out: 2 })])
+    expect(typingFilesFor(p).map((f) => f.path)).toEqual([typingPath(SOURCE, DEFAULT_CPS)])
   })
 })
