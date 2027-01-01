@@ -45,6 +45,7 @@ const ctx = () =>
     width: 1920,
     height: 1080,
     fileUrl: (p: string) => p,
+    scene: 'test',
     load: () => {},
     wait: () => {},
     onDestroy: () => {},

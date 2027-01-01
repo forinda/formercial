@@ -352,6 +352,61 @@ Upload a `.glb` to `media/`, and use it as a `model` actor. It has to be self-co
 
 Check a model's licence before you publish. Some, like Mixamo's, can be used in your videos, but community answers say the raw files can't be shared, so don't commit them to a public repository.
 
+## Things that fall on each other
+
+Most motion in an explainer needs no physics. A fall with no landing is
+`y = y0 - 4.9 t²`, flow down a pipe is a texture offset, and a race is a tween:
+each is closed form in `t`, costs nothing, and is easier to time to a voice.
+
+Physics earns its place when *contact* is the point — a heap collapsing,
+dominoes going over, things tumbling into a bin. Add a `physics` field to the
+3D block:
+
+```json
+{
+  "type": "stage3d",
+  "actors": [
+    { "kind": "box", "id": "floor", "position": [0, -0.25, 0], "size": [14, 0.5, 14] },
+    { "kind": "box", "id": "b0", "position": [0, 2, 0], "size": [0.7, 0.7, 0.7] },
+    { "kind": "box", "id": "b1", "position": [0.1, 3, 0], "size": [0.7, 0.7, 0.7] }
+  ],
+  "physics": { "bodies": ["b0", "b1"], "seconds": 4 }
+}
+```
+
+The actors named in `bodies` fall. Every other actor is scenery they land on,
+so a floor or a bin is just a box you do not list. `gravity` defaults to
+`-9.81`, `bounce` to `0.1`, `friction` to `0.7`, and `rate` to 60 samples a
+second.
+
+### Bake it before you render
+
+A solver is iterative: each step depends on the one before it. The renderer
+draws frames out of order and in parallel, so it cannot run one — frame 600
+drawn first would not match frame 600 drawn after 599. Instead the simulation
+runs once, at author time:
+
+```bash
+pnpm bake <project-dir>
+```
+
+That writes `bake/<scene-id>.json` beside the project, and the render reads it.
+Run it again after changing a body, the scenery, or any physics setting — it
+stamps its inputs, so a second run with nothing changed does no work. A scene
+that asks for physics with no table beside it fails rather than rendering
+bodies frozen in mid-air.
+
+Pick `seconds` long enough for the pile to settle. The last pose holds after
+the bake ends, so a bake that stops mid-collapse freezes it in the air.
+
+### What it does not do
+
+- One 3D block per scene can bake. Split the bodies across scenes if you need more.
+- Everything but a sphere collides as a box, whatever it is drawn as.
+- A body's own `timeline` actions are ignored while the bake covers it: the
+  table is what knows where the pile ended up.
+- There are no joints, no motors and no soft bodies.
+
 ## Good to know
 
 - **It's plain data.** A `stage3d` block runs no project code, so unlike a [custom scene](./custom-scenes) there's nothing to trust. A `.glb` can only load itself and what's embedded in it, so a shared model can't make your machine contact anything else.
