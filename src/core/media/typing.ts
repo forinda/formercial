@@ -36,13 +36,33 @@ export const TYPING_VOLUME = 0.16
 /**
  * The longest track worth building, in seconds.
  *
- * ponytail: `source` has no length limit in the schema, so a pathological
- * block could otherwise ask for an hour of audio at 48 kHz. Typing past this
- * point simply falls silent, which is a far better failure than a render that
- * appears to hang while it synthesises. Nothing real comes close: two minutes
- * at 20 characters a second is 2,400 characters of code on one screen.
+ * `source` has no length limit in the schema, so a pathological block could
+ * otherwise ask for an hour of audio at 48 kHz. Typing past this point simply
+ * falls silent, which is a far better failure than a render that appears to
+ * hang while it synthesises. Nothing real comes close: two minutes at 20
+ * characters a second is 2,400 characters of code on one screen.
  */
 const MAX_SECONDS = 120
+
+/**
+ * The most keys to synthesise, whatever the speed.
+ *
+ * Seconds alone is not a bound on the work. Each key costs a fixed piece of
+ * synthesis, so `MAX_SECONDS * cps` scales with `cps` — two minutes at a
+ * thousand characters a second is 120,000 keys from one short line of a
+ * project file. The schema caps `cps` at 200 as well; this is the backstop
+ * that does not depend on it.
+ */
+const MAX_KEYS = 6000
+
+/**
+ * The most typing audio one project may build, in seconds.
+ *
+ * Per-block caps bound one block, not a project with a hundred of them: each
+ * track is held as bytes until the work folder is staged, and two minutes at
+ * 48 kHz is about 11 MB. Blocks past this budget get no keys.
+ */
+const MAX_PROJECT_SECONDS = 600
 
 /**
  * One keystroke.
@@ -83,7 +103,10 @@ function voiceFor(ch: string): { dur: number; cut: number; gain: number } {
  * Two renders of one project produce the same bytes.
  */
 export function typingWav(source: string, cps: number): Uint8Array {
-  const chars = [...source].slice(0, Math.max(0, Math.floor(MAX_SECONDS * cps)))
+  // Sliced before it is spread: a megabyte of source should not become a
+  // megabyte-long array on its way to being thrown away.
+  const most = Math.max(0, Math.min(MAX_KEYS, Math.floor(MAX_SECONDS * cps)))
+  const chars = [...source.slice(0, most)]
   // A little tail so the last key is not clipped by the end of the file.
   const seconds = chars.length / cps + 0.12
   const track: Samples = new Float64Array(Math.max(1, Math.round(SR * seconds)))
@@ -118,15 +141,28 @@ type Typed = { path: string; source: string; cps: number }
  */
 function typedBlocks(project: Pick<Project, 'scenes'>): Map<string, (Typed & { at: number })[]> {
   const out = new Map<string, (Typed & { at: number })[]>()
+  // Spent as the scenes are walked, so `withTypingSfx` and `typingFilesFor`
+  // drop exactly the same blocks. If they disagreed, a sound would name a file
+  // nobody staged, and the render would fail on a budget rather than stay
+  // within it.
+  let budget = MAX_PROJECT_SECONDS
   for (const scene of project.scenes) {
     if (scene.kind !== 'blocks') continue
-    const found = scene.blocks
-      .filter((b) => b.type === 'editor' && b.source.length > 0)
-      .map((b) => {
-        const block = b as Extract<typeof b, { type: 'editor' }>
-        const cps = block.cps ?? DEFAULT_CPS
-        return { path: typingPath(block.source, cps), source: block.source, cps, at: block.at ?? 0 }
+    const found: (Typed & { at: number })[] = []
+    for (const b of scene.blocks) {
+      if (b.type !== 'editor' || b.source.length === 0) continue
+      const block = b as Extract<typeof b, { type: 'editor' }>
+      const cps = block.cps ?? DEFAULT_CPS
+      const seconds = Math.min(MAX_SECONDS, Math.min(MAX_KEYS, block.source.length) / cps)
+      if (seconds > budget) continue
+      budget -= seconds
+      found.push({
+        path: typingPath(block.source, cps),
+        source: block.source,
+        cps,
+        at: block.at ?? 0,
       })
+    }
     if (found.length) out.set(scene.id, found)
   }
   return out

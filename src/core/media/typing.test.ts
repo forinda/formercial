@@ -163,3 +163,41 @@ describe('what gets staged', () => {
     expect(new Set(typingFilesFor(p).map((f) => f.path))).toEqual(asked)
   })
 })
+
+describe('the work it is willing to do', () => {
+  test('a huge cps does not buy a huge amount of synthesis', () => {
+    // The seconds cap alone was not a bound on the work: each key costs a
+    // fixed piece of synthesis, so MAX_SECONDS * cps scaled with cps.
+    const started = Date.now()
+    const bytes = typingWav('x'.repeat(500_000), 200)
+    expect(Date.now() - started).toBeLessThan(5000)
+    expect(bytes.length).toBeGreaterThan(44)
+  })
+
+  test('a project full of typing blocks is bounded in total', () => {
+    // Per-block caps bound one block, not eighty of them, and every track is
+    // held as bytes until the work folder is staged.
+    const long = 'y'.repeat(4000)
+    const blocks = Array.from({ length: 80 }, (_, i) =>
+      editor({ at: i, source: `${long}${i}`, cps: 1 }),
+    )
+    const p = project(blocks)
+    const files = typingFilesFor(p)
+    expect(files.length).toBeLessThan(blocks.length)
+    const bytes = files.reduce((n, f) => n + f.bytes.length, 0)
+    expect(bytes).toBeLessThan(120_000_000)
+  })
+
+  test('what is dropped for budget is dropped by both halves', () => {
+    // A sound naming a file nobody staged fails the render — the opposite of
+    // what a budget is for.
+    const long = 'y'.repeat(4000)
+    const p = project(
+      Array.from({ length: 80 }, (_, i) => editor({ at: i, source: `${long}${i}`, cps: 1 })),
+    )
+    const asked = new Set(
+      withTypingSfx(p, timeline()).scenes.flatMap((s) => (s.sounds ?? []).map((x) => x.file)),
+    )
+    expect(new Set(typingFilesFor(p).map((f) => f.path))).toEqual(asked)
+  })
+})

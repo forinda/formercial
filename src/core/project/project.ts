@@ -249,6 +249,17 @@ export const DoodleTallSchema = z.strictObject({
 })
 
 // A 3D scene as plain data: things to place, and a timeline of what they do.
+/**
+ * Characters a second, for the blocks that type.
+ *
+ * Bounded at both ends. Below about one a character a line takes most of a
+ * lesson, and above two hundred the picture is a paste rather than typing —
+ * but the reason for a ceiling is the keystroke audio, which does a fixed
+ * piece of work per character: an unbounded `cps` is an unbounded amount of
+ * synthesis from one line of a project file.
+ */
+const cps = z.number().positive().max(200)
+
 const vec3 = z.tuple([z.number(), z.number(), z.number()])
 const hex = z.string().regex(/^#[0-9a-fA-F]{3,8}$/)
 const actorBase = {
@@ -1059,7 +1070,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     label: z.string().optional(),
     lang: codeLang.default('ts'),
     source: z.string(),
-    cps: z.number().positive().optional(),
+    cps: cps.optional(),
   }),
   z.object({
     type: z.literal('editor'),
@@ -1070,7 +1081,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     file: z.string().default('untitled'),
     lang: codeLang.default('py'),
     source: z.string(),
-    cps: z.number().positive().optional(),
+    cps: cps.optional(),
     /** Lines in view. Longer code scrolls as it's typed. */
     rows: z.number().int().min(3).max(60).default(14),
     /**
@@ -1260,7 +1271,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     only,
     label: z.string().optional(),
     source: z.string(),
-    cps: z.number().positive().optional(),
+    cps: cps.optional(),
   }),
   z.object({ type: z.literal('tree'), at, out, only, lines: z.array(z.string()) }),
   z.object({
