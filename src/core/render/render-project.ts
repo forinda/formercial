@@ -2,6 +2,9 @@
 // voice (when a provider is given), resolve the timeline, copy the clips and
 // music into a work folder, run the driver, and keep its MP4 and SRT.
 import { sceneNeeds } from '@/player/player'
+import { sfxPath, sfxWav } from '@/core/media/sfx'
+import { sfxFilesFor, withTransitionSfx } from '@/core/media/transition-sfx'
+import type { WorkFile } from '@/core/storage/workdir'
 import { withPlacedSounds } from '@/player/stage3d/pan'
 import { musicBeds } from '@/core/media/music'
 import type { Format } from '@/core/project/project'
@@ -34,21 +37,32 @@ export async function renderProject(opts: {
   opts.signal?.throwIfAborted()
   const { project } = await ws.read(slug)
   const clips = await clipLengths(ws, slug, project)
-  const timeline = withPlacedSounds(
+  // Order matters both ways round. withPlacedSounds rebuilds a scene's sounds
+  // from the scene itself, so anything added before it is thrown away; and a
+  // transition sound belongs in the middle whatever the stage is doing, so it
+  // would not want that panning even if it survived.
+  const timeline = withTransitionSfx(
     project,
-    resolveTimeline(project, clips, sceneNeeds, format),
-    format,
+    withPlacedSounds(project, resolveTimeline(project, clips, sceneNeeds, format), format),
   )
   // One copy of each file, however many times it is used: a sound played on
   // every cut would otherwise be staged once per cut.
-  const inputs = [
+  //
+  // The default sounds are synthesised rather than stored, so they are staged
+  // with their bytes instead of read from the project: a project that has never
+  // been edited still has them, and the project folder stays as its author left
+  // it.
+  const made = sfxFilesFor(timeline).map((name) => ({ path: sfxPath(name), bytes: sfxWav(name) }))
+  const stored = new Set(made.map((f) => f.path))
+  const inputs: WorkFile[] = [
     ...new Set(
       timeline.scenes.flatMap((s) => [
         ...(s.clip ? [s.clip.path] : []),
         ...(s.sounds ?? []).map((x) => x.file),
       ]),
     ),
-  ]
+  ].filter((path) => !stored.has(path))
+  inputs.push(...made)
   const beds = musicBeds(project.music, timeline)
   for (const bed of beds) inputs.push(bed.file)
   return withWorkdir(ws, slug, inputs, async (dir) => {

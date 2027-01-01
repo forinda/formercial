@@ -48,6 +48,7 @@ Everything about a commercial lives in its folder's `project.json`. The editor w
 | `captions` | boolean | `true` | Draw captions into the picture. |
 | `captionStyle` | `"lines"` or `"words"` | `"lines"` | `words` lights each word as it's said. It needs word times from the voice, which edge-tts gives; without them captions show as `lines`. |
 | `pauseSeconds` | number, 0 to 5 | `1.3` | Picture kept after each spoken line, before the next scene. `0.3` feels tight, for shorts. |
+| `sfx` | boolean | `true` | Play a sound on each cut. [Transition sounds](#transition-sounds) |
 | `scenes` | array | required, at least one | [Scenes](#scenes), in order. Ids must be unique. |
 
 ## Theme
@@ -117,6 +118,39 @@ duck together instead of each ducking what the other just ducked, and the
 deepest `duck` of the cues is the one that applies.
 
 A cue shorter than a fifth of a second is dropped: that is a click, not music.
+
+## Transition sounds
+
+Every cut after the first gets a sound chosen from the scene's `transition`,
+with nothing to add to the project: the transition kind already says what the
+picture does, so a project written before this existed gets its sounds by being
+rendered again.
+
+Each of the eight built-in transitions has its own, drawn to match the move
+rather than being one whoosh at eight pitches:
+
+| Transition | Sound |
+|---|---|
+| `cut` | A short, low hit. There is no movement to follow, so there is nothing to sweep. |
+| `fade` | A quiet swell with no attack at all. The gentlest of the eight. |
+| `slide` | A whoosh that travels upward, like the picture. |
+| `wipe` | Brighter and shorter than `slide`, for an edge that crosses faster. |
+| `zoom` | A rising sweep that is still rising when it lands. |
+| `iris` | A swell with a small click where the circle finishes opening. |
+| `flip` | The longest, and the only one in two parts: the turn, then the landing. |
+| `blinds` | Six ticks rather than a sweep, each quieter than the last. |
+
+They are synthesised, not sampled, so there is no sound pack to ship and
+nothing is licensed from anyone. The same cut sounds the same in every
+re-render.
+
+They sit well under the voice, and `fade` lowest of all. To turn them off for a
+project, set `sfx: false`. A transition a plugin registered has no sound here
+and is passed over in silence rather than given one that was made for something
+else.
+
+A scene's own `sounds` are unaffected either way: those are what the project
+asked for, and they play whatever `sfx` says.
 
 ## Scenes
 

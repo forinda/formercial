@@ -1734,6 +1734,15 @@ export const ProjectSchema = z
     leadSeconds: z.number().min(0).max(5).default(0),
     /** The same at the end: a hold on the last frame, after everything is done. */
     tailSeconds: z.number().min(0).max(5).default(0),
+    /**
+     * Whether cuts get the default transition sounds (#141).
+     *
+     * On, because the transition kind is already in the data and a project
+     * should not have to be edited to be heard. A scene's own `sounds` are
+     * unaffected either way: those are what the project asked for, and they
+     * play whatever this says.
+     */
+    sfx: z.boolean().default(true),
     plugins: ProjectPluginsSchema.default([]),
     scenes: z.array(SceneSchema).min(1),
   })
