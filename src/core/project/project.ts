@@ -357,6 +357,51 @@ const BUILT_IN_ACTORS = z.discriminatedUnion('kind', [
    * every frame, which is what the drawing order demands.
    */
   /**
+   * An arrow showing an actor's motion, worked out from the motion itself.
+   *
+   * What turns a moving object into a lesson. Keyed by hand beside the move it
+   * describes, an arrow drifts out of sync the first time the move is edited;
+   * derived from the actor's own state it cannot.
+   */
+  z.strictObject({
+    ...actorBase,
+    kind: z.literal('vector'),
+    /** The actor whose motion it shows. */
+    from: z.string().min(1),
+    /** `velocity` is where it is going and how fast; `travel` is how far it has come. */
+    quantity: z.enum(['velocity', 'travel']).default('velocity'),
+    /** World units of arrow per unit of the quantity. */
+    scale: positive.max(100).default(1),
+    /** Longer than this and the arrow is clipped, so a fast actor stays legible. */
+    max: positive.max(100).default(8),
+    color: hex.default('#e8eef6'),
+    /** How thick the shaft is. */
+    width: positive.max(5).default(0.08),
+    /** Lifted off the actor's own origin, so it does not start inside it. */
+    lift: z.number().min(-20).max(20).default(0),
+  }),
+  /**
+   * The path an actor has taken, drawn behind it.
+   *
+   * Sampled from the timeline at build time? No: sampled from it per frame, at
+   * times worked out from this one. It holds nothing between frames, which is
+   * what lets a trail exist at all in a renderer that may draw frame 300
+   * before frame 12.
+   */
+  z.strictObject({
+    ...actorBase,
+    kind: z.literal('trail'),
+    from: z.string().min(1),
+    /** How many seconds of the past it shows. */
+    seconds: positive.max(60).default(1.5),
+    /** How many samples make it up: more is smoother and costs more. */
+    points: z.number().int().min(2).max(240).default(40),
+    color: hex.default('#7fd1b9'),
+    width: positive.max(5).default(0.05),
+    /** It fades out towards the oldest end, rather than stopping dead. */
+    fade: z.boolean().default(true),
+  }),
+  /**
    * A logo from an SVG in the project, given thickness.
    *
    * The flat text layer already draws a logo well when it is on the screen;
@@ -1233,10 +1278,32 @@ const ThemeSchema = z.object({
 // project, so the total has a budget. Real scenes come nowhere near it.
 const STAGE3D_BUDGET = 5_000_000
 export const LATHE_MAX_SAMPLES = 512
+/**
+ * What a logo file may contain, and what each point of it costs.
+ *
+ * Enforced where the file is read, in the player's logo builder, and charged
+ * here at the worst case those limits allow — the two have to agree, or the
+ * budget is a number that stops nothing. A point becomes a vertex on the front
+ * face, one on the back, and the wall and bevel rings between them.
+ */
+export const LOGO_LIMITS = { bytes: 2_000_000, shapes: 400, points: 4_000 } as const
+/** How the extruder is set up, shared so the charge cannot drift from it. */
+export const LOGO_EXTRUDE = { curveSegments: 12, bevelSegments: 3, steps: 1 } as const
+/**
+ * Positions one outline point turns into.
+ *
+ * An extruded geometry is not indexed, so every triangle carries its own three
+ * positions: two triangles per point per ring, and the rings are the depth
+ * step plus a bevel ring at each end, plus the two faces. A test builds a logo
+ * and checks the real count against this, because a budget worked out from a
+ * guess is a budget that stops nothing.
+ */
+const VERTICES_PER_POINT = 6 * (LOGO_EXTRUDE.steps + 2 * LOGO_EXTRUDE.bevelSegments) + 6
 /** Textures and canvases cost memory too, so they count as this many vertices. */
 const LABEL_COST = 20_000
 const STAGE_COST = 50_000
-function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
+/** What one actor is charged against the stage budget, in rough vertices. */
+export function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
   if (a.kind === 'lathe') {
     const label = a.label ? LABEL_COST : 0
     return Math.min(a.profile.length * 12, LATHE_MAX_SAMPLES) * 129 + label
@@ -1246,9 +1313,16 @@ function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
   if (a.kind === 'flow') return a.path.length * (a.pipe ? 2_400 : 1_200)
   // Nodes are spheres and edges are tubes, and the layout runs once over both.
   if (a.kind === 'graph') return a.nodes.length * 900 + a.edges.length * 1_400
-  // An extrusion is as heavy as the artwork is detailed, and the file is only
-  // read when the scene is built; count it as a model-sized thing.
-  if (a.kind === 'logo') return 20_000
+  // The file is only read when the scene is built, so the charge has to be the
+  // worst case the reader will accept: LOGO_LIMITS.points, each of which
+  // becomes a point on the front face, one on the back, and the walls and
+  // bevel rings between them.
+  if (a.kind === 'logo') return LOGO_LIMITS.points * VERTICES_PER_POINT
+  if (a.kind === 'vector') return 400
+  // A trail's cost is not its own vertices, which are nothing: it is that
+  // every point of it reads the whole stage again, every frame. Charged
+  // steeply for that reason — a handful of long trails is a slideshow.
+  if (a.kind === 'trail') return a.points * 2_000
   if (a.kind === 'person') return 10_000
   if (a.kind === 'building') return 5_000 + (a.label ? LABEL_COST : 0)
   if (a.kind === 'car') return 5_000

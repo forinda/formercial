@@ -8,10 +8,12 @@ import {
   shapesOf,
   sizeProblem,
   textProblem,
+  tooManyPaths,
   tooMuch,
   type LogoSpec,
 } from './logo'
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js'
+import { actorCost, LOGO_EXTRUDE, parseProject, starterProject } from '@/core/project/project'
 
 const spec = (over: Partial<LogoSpec> = {}): LogoSpec => ({
   height: 2,
@@ -34,6 +36,38 @@ const WITH_TEXT = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
 </svg>`
 
 const material = () => new THREE.MeshStandardMaterial({ color: '#c8c8c8' })
+
+/** What one shape really costs the GPU, built the way the logo builder builds it. */
+const extrudedPositions = (shape: THREE.Shape) =>
+  new THREE.ExtrudeGeometry(shape, {
+    depth: 0.2,
+    bevelEnabled: true,
+    bevelThickness: 0.03,
+    bevelSize: 0.03,
+    bevelSegments: LOGO_EXTRUDE.bevelSegments,
+    steps: LOGO_EXTRUDE.steps,
+    curveSegments: LOGO_EXTRUDE.curveSegments,
+  }).attributes.position!.count
+
+/** What the budget really charges for a logo, read from the schema's own cost. */
+const logoCost = () => {
+  const project = parseProject({
+    ...starterProject('Logo cost'),
+    scenes: [
+      {
+        id: 's',
+        kind: 'blocks',
+        caption: '',
+        blocks: [{ type: 'stage3d', actors: [{ kind: 'logo', id: 'l', path: 'media/x.svg' }] }],
+      },
+    ],
+  })
+  const scene = project.scenes[0]!
+  if (scene.kind !== 'blocks') throw new Error('not blocks')
+  const block = scene.blocks[0]!
+  if (block.type !== 'stage3d') throw new Error('not a stage3d block')
+  return actorCost(block.actors[0]!)
+}
 
 describe('a logo file that cannot work', () => {
   test('live text is named for what it is, and how to fix it', () => {
@@ -72,6 +106,33 @@ describe('what a logo may cost', () => {
     expect(() => buildLogo(loop, spec(), material())).toThrow(/Unlink Clone/)
   })
 
+  test('and is found however it is spelled, because the document is asked', () => {
+    // A text search would miss the namespaced spelling and would fire on the
+    // word in a comment; the loader reads the tree, so the check reads it too.
+    const namespaced = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg">
+      <s:use href="#a"/></svg>`
+    expect(sizeProblem(namespaced)).toMatch(/<use>/)
+    const innocent = `<svg xmlns="http://www.w3.org/2000/svg"><!-- no <use here --><path d="M0 0 H1 V1 Z" fill="#000"/></svg>`
+    expect(sizeProblem(innocent)).toBeUndefined()
+  })
+
+  test('declared entities are refused: a few lines of them expand into gigabytes', () => {
+    const bomb = `<!DOCTYPE svg [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;">]>
+      <svg xmlns="http://www.w3.org/2000/svg"><path d="&b;" fill="#000"/></svg>`
+    expect(sizeProblem(bomb)).toMatch(/DOCTYPE or entity/)
+  })
+
+  test('a file that is not SVG at all is named as that, not left to the loader', () => {
+    expect(sizeProblem('<svg><path')).toMatch(/not valid SVG/)
+  })
+
+  test('too many paths are refused before a single shape is made from them', () => {
+    // After createShapes is too late: that call is where the work starts.
+    const many = `<svg xmlns="http://www.w3.org/2000/svg">${'<path d="M0 0 H1 V1 Z" fill="#000"/>'.repeat(LIMITS.shapes + 1)}</svg>`
+    expect(tooManyPaths(new SVGLoader().parse(many))).toMatch(/separate paths/)
+    expect(tooManyPaths(new SVGLoader().parse(TWO_SHAPES))).toBeUndefined()
+  })
+
   test('too many shapes, or too much detail in them, is named rather than drawn', () => {
     const square = new THREE.Shape([
       new THREE.Vector2(0, 0),
@@ -88,6 +149,27 @@ describe('what a logo may cost', () => {
       Array.from({ length: LIMITS.points + 10 }, (_, i) => new THREE.Vector2(i, i % 7)),
     )
     expect(tooMuch([{ shape: traced }])).toMatch(/more detail than a scene can extrude/)
+  })
+
+  test('the budget charges at least what a logo at the limit really builds', () => {
+    // The charge is worked out from the extruder's settings rather than
+    // guessed. If either changes and this is not updated, a project could be
+    // accepted and then lock the tab that opened it, which is the one thing
+    // the budget exists to prevent.
+    const points = 200
+    const round = new THREE.Shape(
+      Array.from(
+        { length: points },
+        (_, i) =>
+          new THREE.Vector2(
+            Math.cos((i / points) * Math.PI * 2),
+            Math.sin((i / points) * Math.PI * 2),
+          ),
+      ),
+    )
+    const built = extrudedPositions(round)
+    const charged = (points / LIMITS.points) * logoCost()
+    expect(built).toBeLessThanOrEqual(charged)
   })
 
   test('an ordinary logo is nowhere near any of it', () => {

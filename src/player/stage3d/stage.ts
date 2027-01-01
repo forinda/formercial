@@ -15,6 +15,7 @@ import { type Built, actorBuilder, registerActorBuilder } from './actors'
 import { buildFlow } from './flow'
 import { buildGraph } from './graph'
 import { buildLogo } from './logo'
+import { buildTrail, buildVector } from './overlay'
 import { textTexture as texture } from './text'
 import { isDecoderUrl, modelMayLoad } from './model-url'
 import { CLIPS, makePerson } from './person'
@@ -25,6 +26,7 @@ import {
   stageProblems,
   type ActorState,
   type Stage3d,
+  type StageState,
   cameraOf,
 } from './timeline'
 
@@ -583,6 +585,8 @@ forKind('lathe', (a, ctx) => buildLathe(a, ctx.theme.fonts.display, ctx.theme.fo
 forKind('road', (a) => buildRoad(a))
 forKind('flow', (a) => buildFlow(a))
 forKind('graph', (a, ctx) => buildGraph(a, ctx.theme.fonts.body, ctx.theme.colors.fg))
+forKind('vector', (a) => buildVector(a))
+forKind('trail', (a) => buildTrail(a))
 forKind('building', (a, ctx) => buildBuilding(a, ctx.theme.fonts.display))
 forKind('car', (a) => buildCar(a.color))
 forKind('person', (a) => buildPerson(a))
@@ -814,7 +818,19 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
 
   return (seconds: number) => {
     const state = stageAt(b, seconds)
-    for (const { actor, root, update, mixer, tick } of built) {
+    // One answer per moment asked for, shared by every overlay in this frame
+    // and thrown away with it: a trail and the arrow on the same actor ask for
+    // many of the same times, and a stage is not cheap to work out. Held for
+    // the frame only, so nothing carries from one to the next.
+    const seen = new Map<number, StageState>([[seconds, state]])
+    const sample = (t: number) => {
+      const had = seen.get(t)
+      if (had) return had
+      const made = stageAt(b, t)
+      seen.set(t, made)
+      return made
+    }
+    for (const { actor, root, update, mixer, tick, watch } of built) {
       const s = state.actors.get(actor.id)!
       root.position.set(...s.position)
       // YXZ and not three's default XYZ: turn, then tilt, then roll, which is
@@ -830,6 +846,7 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
       mixer?.pose(s.clip)
       // Scene time, not a step: what it sets is a function of this moment.
       tick?.(seconds)
+      watch?.(seconds, sample)
     }
     // `size` and `fov` describe the 16:9 picture. Other shapes keep the same width,
     // so nothing is cut off the sides of a tall frame.

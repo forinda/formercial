@@ -5,6 +5,7 @@
 // with the camera, catching a reflection off its own bevel.
 import * as THREE from 'three'
 import { SVGLoader, type SVGResult } from 'three/addons/loaders/SVGLoader.js'
+import { LOGO_EXTRUDE, LOGO_LIMITS } from '@/core/project/project'
 
 export interface LogoSpec {
   height: number
@@ -39,19 +40,60 @@ export const textProblem = (svg: string): string | undefined =>
  * These caps make the charge honest: past them the scene says no and names
  * what is too big, which is a far better afternoon than a frozen tab.
  */
-export const LIMITS = { bytes: 2_000_000, shapes: 400, points: 20_000 } as const
+export const LIMITS = LOGO_LIMITS
 /** How finely a curve is cut, both when counting the cost and when extruding. */
-export const CURVE_SEGMENTS = 12
+export const CURVE_SEGMENTS = LOGO_EXTRUDE.curveSegments
 
 /** The file is too big to be a logo, or is not a logo at all. */
 export function sizeProblem(svg: string): string | undefined {
   if (svg.length > LIMITS.bytes)
     return `this logo is ${Math.round(svg.length / 1000)} kB of drawing. A logo for a scene is a few shapes; this is closer to a map, and extruding it would lock up the page. Simplify it first.`
+  // An entity can be defined in terms of other entities, so a few lines of
+  // declarations can expand into gigabytes on the way into the parser. A logo
+  // has no use for either, and neither does the loader.
+  if (/<!DOCTYPE|<!ENTITY/i.test(svg))
+    return 'this logo has a DOCTYPE or entity declarations in it, which an SVG for a scene does not need. Save it as a plain SVG (Inkscape: Save As > Plain SVG) and try again.'
+
+  // Asked of the parsed document rather than of the text, because the text can
+  // say `<use` in a comment and can spell the element `<svg:use>`; the loader
+  // reads the document, so the check has to read the same thing it will.
+  const document = new DOMParser().parseFromString(svg, 'image/svg+xml')
+  if (document.getElementsByTagName('parsererror').length > 0)
+    return 'this file is not valid SVG. Open it in a drawing program and save it again.'
   // <use> repeats a shape by reference, and a <use> whose target contains it
-  // repeats for ever. SVGLoader follows them, so the cycle is the loader's
-  // stack, not ours to catch.
-  if (/<use[\s>]/i.test(svg))
+  // repeats for ever. SVGLoader follows them, so the cycle would be the
+  // loader's own stack rather than anything we could catch.
+  if (elementNamed(document, 'use'))
     return 'this logo uses <use> to repeat shapes, which can refer to itself in a loop. Flatten it (Inkscape: Edit > Clone > Unlink Clone, then Path > Object to Path) and save it again.'
+  return undefined
+}
+
+/** Whether any element in the document has this local name, namespace aside. */
+function elementNamed(document: Document, name: string): boolean {
+  for (const element of document.getElementsByTagName('*'))
+    if (element.localName.toLowerCase() === name) return true
+  return false
+}
+
+/**
+ * The drawing is more than the budget said a logo would be, measured on the
+ * loader's own paths before any shape is made from them.
+ *
+ * Before, and not after: `SVGLoader.createShapes` is where the work starts, so
+ * a file with a hundred thousand subpaths in it has to be turned away while it
+ * is still a list of curves.
+ */
+export function tooManyPaths(parsed: SVGResult): string | undefined {
+  const subPaths = parsed.paths.reduce((n, path) => n + path.subPaths.length, 0)
+  if (subPaths > LIMITS.shapes)
+    return `this logo has ${subPaths} separate paths, past the ${LIMITS.shapes} a scene allows. It is artwork rather than a logo; simplify it or use it as a picture instead.`
+  let curves = 0
+  for (const path of parsed.paths)
+    for (const sub of path.subPaths) {
+      curves += sub.curves.length
+      if (curves * CURVE_SEGMENTS > LIMITS.points)
+        return `this logo has more detail than a scene can extrude (past ${LIMITS.points} points). Simplify the paths — most of that detail disappears at the size a logo is seen anyway.`
+    }
   return undefined
 }
 
@@ -84,7 +126,12 @@ export function shapesOf(parsed: SVGResult): { shape: THREE.Shape; color: THREE.
     const color = new THREE.Color().setStyle(
       style?.fill && style.fill !== 'none' ? style.fill : '#ffffff',
     )
-    for (const shape of SVGLoader.createShapes(path)) out.push({ shape, color })
+    for (const shape of SVGLoader.createShapes(path)) {
+      out.push({ shape, color })
+      // Stopped here rather than counted afterwards: past the cap the file is
+      // being refused anyway, and the rest of it is work for nothing.
+      if (out.length > LIMITS.shapes) return out
+    }
   }
   return out
 }
@@ -118,6 +165,11 @@ export function buildLogo(
   const refuse = sizeProblem(svg) ?? textProblem(svg)
   if (refuse) throw new Error(refuse)
   const parsed = new SVGLoader().parse(svg)
+  // Twice over, and deliberately: the paths are checked before any shape is
+  // built from them, and the shapes again afterwards, because one path can
+  // hold a curve list far longer than its curve count suggests.
+  const heavy = tooManyPaths(parsed)
+  if (heavy) throw new Error(heavy)
   const shapes = shapesOf(parsed)
   const over = tooMuch(shapes)
   if (over) throw new Error(over)
@@ -147,7 +199,8 @@ export function buildLogo(
       bevelEnabled: a.bevel > 0,
       bevelThickness: bevel,
       bevelSize: bevel,
-      bevelSegments: 3,
+      bevelSegments: LOGO_EXTRUDE.bevelSegments,
+      steps: LOGO_EXTRUDE.steps,
       curveSegments: CURVE_SEGMENTS,
     })
     const mesh = new THREE.Mesh(geometry, a.original ? material.clone() : material)
