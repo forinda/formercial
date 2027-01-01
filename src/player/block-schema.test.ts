@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, test } from 'vitest'
+import { PLUGIN_API } from '@/core/plugin-id'
 import { z } from 'zod'
 import { DEFAULT_THEME, ProjectSchema } from '@/core/project/project'
 import { type BlockDef, registerBlock } from './blocks'
@@ -10,6 +11,7 @@ import { type BlockDef, registerBlock } from './blocks'
  * projects.
  */
 const gauge = {
+  api: PLUGIN_API,
   type: 'myorg/gauge',
   schema: z.strictObject({
     type: z.literal('myorg/gauge'),
@@ -18,7 +20,7 @@ const gauge = {
   }),
   needs: (b: { at?: number }) => (b.at ?? 0) + 0.4,
   mount: () => () => {},
-} as unknown as BlockDef<never>
+} as unknown as BlockDef<never> & { api: number }
 registerBlock(gauge)
 
 const project = (block: unknown) => ({
@@ -61,11 +63,12 @@ describe('a block type a plugin registers', () => {
   test('a type added after a project has been read is refused, not ignored', () => {
     expect(() =>
       registerBlock({
+        api: PLUGIN_API,
         type: 'myorg/late',
         schema: z.strictObject({ type: z.literal('myorg/late') }),
         needs: () => 0,
         mount: () => () => {},
-      } as unknown as BlockDef<never>),
+      } as unknown as BlockDef<never> & { api: number }),
     ).toThrow('settled once a project has been read')
   })
 })

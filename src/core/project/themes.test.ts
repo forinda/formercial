@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { PLUGIN_API } from '@/core/plugin-id'
 import { parseProject, starterProject } from './project'
 import { registerTheme, themes, withTheme } from './themes'
 
@@ -40,8 +41,21 @@ describe('named looks', () => {
     expect(() => withTheme(starterProject('X'), 'mauve')).toThrow(/no theme "mauve".*paper/s)
   })
 
+  test('a theme built for another plugin API is refused at registration', () => {
+    const dusk = {
+      api: 0,
+      id: 'myorg/aged',
+      title: 'Aged',
+      description: '',
+      theme: starterProject('T').theme,
+    }
+    expect(() => registerTheme(dusk)).toThrow('plugin API 0')
+    expect(themes().map((t) => t.id)).not.toContain('myorg/aged')
+  })
+
   test('a registered theme needs a scope, like every other registered name', () => {
     const dusk = {
+      api: PLUGIN_API,
       id: 'dusk',
       title: 'Dusk',
       description: '',

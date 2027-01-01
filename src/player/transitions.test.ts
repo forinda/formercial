@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { PLUGIN_API } from '@/core/plugin-id'
 import { DEFAULT_THEME, ProjectSchema, TRANSITIONS } from '@/core/project/project'
 import {
   TRANSITION_SPECS,
@@ -130,6 +131,7 @@ describe('a transition a plugin registers', () => {
   // Registration is module-level, as it is in the real app: the config is read
   // once at boot. These run after the tests above, which pin the built-in set.
   const luma = defineTransition({
+    api: PLUGIN_API,
     name: 'myorg/luma-wipe',
     defaultSeconds: 0.6,
     effect: (p) => ({ incoming: { opacity: p } }),
@@ -169,6 +171,17 @@ describe('a transition a plugin registers', () => {
 
   test('two transitions cannot claim the same name', () => {
     expect(() => registerTransitions([luma])).toThrow('two transitions are named "myorg/luma-wipe"')
+  })
+
+  test('a transition built for another plugin API is refused at registration', () => {
+    // The point of declaring it: the cut is the worst place to find out, and a
+    // transition missing the field is the plugin that never declared one.
+    expect(() => registerTransitions([{ ...luma, name: 'myorg/old', api: 0 }])).toThrow(
+      'plugin API 0',
+    )
+    expect(() => registerTransitions([{ ...luma, name: 'myorg/none', api: undefined }])).toThrow(
+      /plugin API/,
+    )
   })
 
   test('a name without a scope, or in a reserved one, is refused', () => {

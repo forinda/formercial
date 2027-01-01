@@ -1,15 +1,17 @@
 // @vitest-environment happy-dom
 import { describe, expect, test } from 'vitest'
+import { PLUGIN_API } from '@/core/plugin-id'
 import { z } from 'zod'
 import { DEFAULT_THEME, ProjectSchema } from '@/core/project/project'
 import { type BlockDef, registerBlock } from './blocks'
 
 registerBlock({
+  api: PLUGIN_API,
   type: 'myorg/gauge',
   schema: z.strictObject({ type: z.literal('myorg/gauge'), turns: z.number().positive() }),
   needs: () => 0,
   mount: () => () => {},
-} as unknown as BlockDef<never>)
+} as unknown as BlockDef<never> & { api: number })
 
 const project = (...blocks: unknown[]) => ({
   version: 1,

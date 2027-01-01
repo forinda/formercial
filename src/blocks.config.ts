@@ -11,6 +11,7 @@
 // yours directly:
 //
 //   registerBlock({
+//     api: PLUGIN_API,
 //     type: 'myorg/gauge',
 //     schema: z.strictObject({
 //       type: z.literal('myorg/gauge'),
@@ -23,10 +24,14 @@
 //       root.append(dial)
 //       return (local: number) => dial.style.setProperty('--turn', String(local))
 //     },
-//   } as unknown as BlockDef<never>)
+//   } as unknown as BlockDef<never> & { api: number })
+//
+// `api` is the plugin API it was built against, as every contribution declares:
+// a mismatch is refused here, at boot, rather than part-way through a render.
+import { PLUGIN_API } from '@/core/plugin-id'
 import { type BlockDef, defineBlock, registerBlock } from '@/player/blocks'
 
 export {}
 
-export { defineBlock, registerBlock }
+export { defineBlock, registerBlock, PLUGIN_API }
 export type { BlockDef }

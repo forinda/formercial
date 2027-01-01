@@ -3,7 +3,7 @@
 // draws the same frame.
 import { clamp, EASES, type Ease } from './ease'
 import type { z } from 'zod'
-import { checkPluginId } from '@/core/plugin-id'
+import { checkApi, checkPluginId } from '@/core/plugin-id'
 import { registerBlockSchema } from '@/core/project/project'
 import type { Block, Format, Theme } from '@/core/project/project'
 import { doodleArt } from '@/core/project/doodle-layout'
@@ -1915,13 +1915,18 @@ const BY_TYPE = new Map<string, BlockDef<Block>>(
 )
 
 /**
- * Add a block type beyond the nineteen above. The player side only: a scene can
+ * Add a block type beyond the nineteen above. `api` says which plugin API it was
+ * built against, as every contribution declares: a block written for an older
+ * `BlockCtx` is refused here rather than part-way through a render.
+ *
+ * The player side only: a scene can
  * only name a block the schema already knows, so a registered one is reachable
  * from a `custom` scene today and from the schema once it is composed from this
  * registry too (#152).
  */
-export function registerBlock(def: BlockDef<Block>) {
+export function registerBlock(def: BlockDef<Block> & { api: number }) {
   checkPluginId('block', def.type)
+  checkApi('block', def.type, def.api)
   if (BY_TYPE.has(def.type)) throw new Error(`two blocks are named "${def.type}"`)
   // The schema first: a block the player can draw but no project can name is
   // worse than a loud failure, and this is the half that is easy to leave out.

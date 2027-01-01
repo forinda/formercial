@@ -6,7 +6,7 @@
 // has to know a theme exists. A plugin that brings blocks can bring the look
 // they were drawn for; a person who just wants a different palette does not
 // have to pick eight colors by hand.
-import { checkPluginId } from '@/core/plugin-id'
+import { checkApi, checkPluginId } from '@/core/plugin-id'
 import { DEFAULT_THEME, type Theme } from './project'
 
 export type NamedTheme = {
@@ -99,8 +99,9 @@ const BY_ID = new Map<string, NamedTheme>(BUILT_IN.map((t) => [t.id, t]))
  * its own stylesheet would work in the preview and quietly fall back to a
  * default font in the render.
  */
-export function registerTheme(theme: NamedTheme) {
+export function registerTheme(theme: NamedTheme & { api: number }) {
   checkPluginId('theme', theme.id)
+  checkApi('theme', theme.id, theme.api)
   if (BY_ID.has(theme.id)) throw new Error(`two themes are named "${theme.id}"`)
   BY_ID.set(theme.id, theme)
 }
