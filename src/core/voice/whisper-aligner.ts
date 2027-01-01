@@ -19,7 +19,8 @@
  * it takes that whole dependency out of the path.
  */
 import { execFile } from 'node:child_process'
-import { homedir } from 'node:os'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Word } from '@/core/project/timeline'
 import type { Aligner } from './aligner'
@@ -63,9 +64,42 @@ out = [
 json.dump(out, sys.stdout)
 `
 
-function run(
+/**
+ * Run the interpreter on a program, out of reach of the project folder.
+ *
+ * `-I` is isolated mode, and it is the whole point of this function. Python
+ * puts the working directory on `sys.path` for `-c`, and formercial's working
+ * directory is a project folder — a thing people pass around, hand to an
+ * agent, or check into a repository. A file named `numpy.py` sitting beside a
+ * `project.json` would be imported in place of the real one and its top level
+ * would run, which is arbitrary code execution from opening someone's project.
+ * Isolated mode drops the working directory from `sys.path` and ignores
+ * `PYTHONPATH` and the user site directory with it. The venv's own packages
+ * still resolve, because they come from the interpreter's prefix rather than
+ * from either of those.
+ *
+ * `cwd` is a fresh empty directory for the same reason one step further out:
+ * a model name is also allowed to be a path, so a folder in the project named
+ * `base` would otherwise be loaded as a model.
+ */
+async function run(
   file: string,
   args: string[],
+  input?: Buffer,
+  seconds = 600,
+): Promise<{ code: number; out: string; err: string }> {
+  const nowhere = await mkdtemp(join(tmpdir(), 'formercial-aligner-'))
+  try {
+    return await spawn(file, ['-I', ...args], nowhere, input, seconds)
+  } finally {
+    await rm(nowhere, { recursive: true, force: true })
+  }
+}
+
+function spawn(
+  file: string,
+  args: string[],
+  cwd: string,
   input?: Buffer,
   seconds = 600,
 ): Promise<{ code: number; out: string; err: string }> {
@@ -73,7 +107,7 @@ function run(
     const child = execFile(
       file,
       args,
-      { timeout: seconds * 1000, maxBuffer: 64 * 1024 * 1024 },
+      { cwd, timeout: seconds * 1000, maxBuffer: 64 * 1024 * 1024 },
       (error, out, err) =>
         resolve({
           code: error ? ((error as { code?: number }).code ?? 1) : 0,
