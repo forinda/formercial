@@ -352,8 +352,9 @@ export function ThemePanel({
         <p className="text-[12px] leading-snug text-amber-600 dark:text-amber-500">
           {recorded.length === 1 ? 'Scene' : 'Scenes'} {recorded.join(', ')}{' '}
           {recorded.length === 1 ? 'is' : 'are'} set to your own recording, and a recording carries
-          no word times: where one is used, {recorded.length === 1 ? 'it falls' : 'they fall'} back
-          to captions split by the clock.
+          no word times: {recorded.length === 1 ? 'its' : 'their'} captions still light word by
+          word, but from an estimate of how long each word takes to say rather than from the voice
+          itself.
         </p>
       )}
       <Field id="p-voice" label="Voice (edge-tts name)">

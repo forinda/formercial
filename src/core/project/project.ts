@@ -1714,7 +1714,12 @@ export const ProjectSchema = z
      */
     music: z.union([MusicCueSchema, z.array(MusicCueSchema).min(1).max(8)]).optional(),
     captions: z.boolean().default(true),
-    /** lines: a piece at a time. words: the same, with each word lit as it's said, when the voice gives word times. */
+    /**
+     * lines: a piece at a time. words: the same, with each word lit as it is
+     * said — from the voice's own word times where it reports them, and from an
+     * estimate of each word's length where it does not, as a recording never
+     * does.
+     */
     captionStyle: z.enum(['lines', 'words']).default('lines'),
     /** Seconds of picture kept after a scene's voice ends, before the next scene. */
     pauseSeconds: z.number().min(0).max(5).default(1.3),

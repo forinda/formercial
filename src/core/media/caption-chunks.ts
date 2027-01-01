@@ -49,6 +49,35 @@ export function alignWords(caption: string[], said: Word[], seconds: number): Wo
 export type CaptionPiece = { text: string; start: number; end: number; words?: Word[] }
 
 /**
+ * Word times guessed from the words themselves, for a voice that reports none.
+ *
+ * A recording carries no word boundaries (#144), and without them a word-lit
+ * caption did not merely lose accuracy: `words` was undefined, so nothing lit
+ * at all and the scene fell back to showing the whole piece. An estimate is a
+ * great deal closer to right than that.
+ *
+ * Share is by word length plus a constant, because the constant is the part
+ * that stops a three-letter word being given a third of the time of a
+ * nine-letter one: every word costs something to say before its letters do.
+ * Within one piece — seventy characters at most — the error stays small enough
+ * to read as in time.
+ *
+ * This is an estimate and is never a reason not to align properly: a real
+ * aligner's times replace these wherever one is available.
+ */
+export function estimateWords(words: string[], start: number, end: number): Word[] {
+  const weight = (w: string) => w.length + 3
+  const total = words.reduce((sum, w) => sum + weight(w), 0) || 1
+  let at = start
+  return words.map((text) => {
+    const share = ((end - start) * weight(text)) / total
+    const word = { text, start: at, end: at + share }
+    at += share
+    return word
+  })
+}
+
+/**
  * A scene's caption as short pieces, each on screen for its share of the time.
  * A whole paragraph at once is too much to read, most of all on a phone.
  * Breaks after a sentence when the piece is long enough, otherwise at the limit.
@@ -66,9 +95,7 @@ export function captionChunks(
   const whole = words.join(' ')
   if (whole.length <= maxChars) {
     return [
-      timed
-        ? { text: whole, start: 0, end: seconds, words: timed }
-        : { text: whole, start: 0, end: seconds },
+      { text: whole, start: 0, end: seconds, words: timed ?? estimateWords(words, 0, seconds) },
     ]
   }
   // A word too long for a piece, like a URL, breaks where it must.
@@ -109,6 +136,9 @@ export function captionChunks(
   return pieces.map((p) => {
     const start = (chars / total) * seconds
     chars += p.text.length
-    return { text: p.text, start, end: (chars / total) * seconds }
+    const end = (chars / total) * seconds
+    // Estimated inside the piece, so any error stays inside it: the next piece
+    // starts where the clock says it does, not where the guess drifted to.
+    return { text: p.text, start, end, words: estimateWords(p.text.split(' '), start, end) }
   })
 }

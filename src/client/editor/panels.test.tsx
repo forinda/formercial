@@ -49,9 +49,11 @@ describe('what the panel says about word captions over a recording', () => {
     const html = render(project([scene('intro', 'tts'), scene('demo', 'recording')], words))
     expect(html).toContain('no word times')
     expect(html).toContain('demo')
-    // The author would otherwise find out by watching the render: two caption
-    // behaviours in one video with nothing said about either.
-    expect(html).toContain('split by the clock')
+    // The author would otherwise find out by watching the render. The words do
+    // light on a recording now, from an estimate, so what the warning has to
+    // say is that they are estimated — not that they do not light at all.
+    expect(html).toContain('estimate')
+    expect(html).not.toContain('split by the clock')
   })
 
   test('it counts, so one scene does not read as several', () => {

@@ -46,7 +46,7 @@ Everything about a commercial lives in its folder's `project.json`. The editor w
 | `voice` | `{ tts, rate }` | required | Generated voice: an edge-tts voice name and rate, like `"-4%"`. |
 | `music` | one cue, or a list of up to eight | none | [Music](#music) |
 | `captions` | boolean | `true` | Draw captions into the picture. |
-| `captionStyle` | `"lines"` or `"words"` | `"lines"` | `words` lights each word as it's said. It needs word times from the voice, which edge-tts gives; without them captions show as `lines`. |
+| `captionStyle` | `"lines"` or `"words"` | `"lines"` | `words` lights each word as it's said. edge-tts reports when each word is spoken; a recording reports nothing, so its words are estimated from how long each takes to say. |
 | `pauseSeconds` | number, 0 to 5 | `1.3` | Picture kept after each spoken line, before the next scene. `0.3` feels tight, for shorts. |
 | `sfx` | boolean | `true` | Play a sound on each cut. [Transition sounds](#transition-sounds) |
 | `scenes` | array | required, at least one | [Scenes](#scenes), in order. Ids must be unique. |
