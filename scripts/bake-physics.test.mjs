@@ -227,3 +227,29 @@ describe('baking a project', () => {
     assert.ok(rest > 4, `rests on the shelf at ${rest}, not on the ground`)
   })
 })
+
+describe('a scene id becomes a filename', () => {
+  test('one that would escape the project folder is refused', () => {
+    // project.json is read as plain JSON, not through the schema, so this is
+    // the only thing standing between a crafted id and a write outside `bake/`.
+    for (const id of ['../../etc/passwd', 'a/b', '.', '', 'x'.repeat(64)])
+      assert.throws(
+        () =>
+          bakeJobs({
+            scenes: [{ id, blocks: [{ type: 'stage3d', actors: [], physics: PHYSICS }] }],
+          }),
+        /not a usable scene id/,
+        `rejects ${JSON.stringify(id)}`,
+      )
+  })
+
+  test('ordinary ids still pass', () => {
+    for (const id of ['heap', 'scene-2', 'A_b9'])
+      assert.equal(
+        bakeJobs({
+          scenes: [{ id, blocks: [{ type: 'stage3d', actors: [], physics: PHYSICS }] }],
+        })[0].key,
+        id,
+      )
+  })
+})

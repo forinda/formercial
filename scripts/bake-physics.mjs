@@ -37,6 +37,9 @@ const STEP = 1 / 240
 
 const round = (n) => Number(n.toFixed(PLACES))
 
+/** The same shape the project schema allows, because the id becomes a filename. */
+const SCENE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/
+
 /** What the bake depends on. Anything else about the project may change freely. */
 export function stampOf(physics, actors) {
   const bodies = new Set(physics.bodies)
@@ -126,6 +129,11 @@ export function quatOf(actor) {
 export function bakeJobs(project) {
   const jobs = []
   for (const scene of project.scenes ?? []) {
+    // The id becomes a filename, and this reads project.json as plain JSON
+    // rather than through the schema, so nothing upstream has checked it yet.
+    // An id of "../../etc/x" would write outside the project folder.
+    if (typeof scene.id !== 'string' || !SCENE_ID.test(scene.id))
+      throw new Error(`"${scene.id}" is not a usable scene id`)
     const physical = (scene.blocks ?? []).filter((b) => b.type === 'stage3d' && b.physics)
     if (physical.length > 1)
       throw new Error(
