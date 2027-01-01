@@ -89,7 +89,7 @@ half-written project behind it.
 
 ## What agents can't do
 
-- **Trust code.** There's no tool for it. If an agent writes a custom scene, `update_project` answers `trusted: false`, and `render_project` is refused until you read the code and press **Trust and run them** in the editor. An agent's edit to a project you already trusted also needs trusting again if it changes custom scene code.
+- **Trust code.** There's no tool for it. If an agent writes a custom scene, the write answers `trusted: false` and a `code` block naming each scene or plugin that carries code, how many lines it is, and whether it is new or changed since your last decision — so the agent can tell you plainly that what it wrote is a placeholder until you read it. `render_project` is refused meanwhile. The editor's banner shows the same list before you press **Trust and run them**, and a trust decision is tied to the code it was made about: an agent's edit to a project you already trusted needs trusting again if it changes any of that code.
 - **Delete anything, or upload files.** Recordings, music, logos and fonts are added in the editor.
 
 The agent can still spend your time and disk: it can queue renders, overwrite `project.json` and send lines to the speech service. Connect agents you'd trust with those.

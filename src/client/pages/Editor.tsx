@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react'
 import { IconArrowBackUp, IconArrowForwardUp, IconChevronLeft } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
+import type { PartStanding } from '@/core/storage/trust'
 import { usePanelRef } from 'react-resizable-panels'
 import type { Project, Scene } from '@/core/project/project'
 import type { Clip } from '@/core/project/timeline'
@@ -58,6 +59,21 @@ export default function Editor(props: {
   const pluginIds = (project.plugins ?? []).map((p) => p.use)
   const [trustStale, setTrustStale] = useState('')
   const hasCode = hasCustom || pluginIds.length > 0
+  // What the trust decision would be about. Asked for whenever the project
+  // moves, because "trust this project" is not a question anyone can answer:
+  // which code, and what is new since last time, is.
+  const [parts, setParts] = useState<PartStanding[]>([])
+  useEffect(() => {
+    if (!hasCode || trusted) return setParts([])
+    let live = true
+    api<{ parts: PartStanding[] }>(`/api/v1/projects/${props.slug}/trust`).then(
+      (said) => live && setParts(said.parts),
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [props.slug, hasCode, trusted, version])
 
   // Ctrl+Z in a text field is that field's own undo; everywhere else it's the project's.
   useEffect(() => {
@@ -152,6 +168,21 @@ export default function Editor(props: {
                 </>
               )}
             </p>
+            {parts.length > 0 && (
+              <ul className="flex w-full flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                {parts.map((part) => (
+                  <li key={`${part.kind}:${part.id}`}>
+                    <strong className="font-medium text-foreground">{part.id}</strong>{' '}
+                    {part.kind === 'plugin' ? 'plugin' : 'scene'}, {part.lines} lines
+                    {part.standing === 'new'
+                      ? ' — new'
+                      : part.standing === 'changed'
+                        ? ' — changed since you last trusted it'
+                        : ' — unchanged'}
+                  </li>
+                ))}
+              </ul>
+            )}
             <Button
               size="sm"
               // Only from a settled project. Trust is recorded against what is on

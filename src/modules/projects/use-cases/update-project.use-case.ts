@@ -40,6 +40,21 @@ export class UpdateProjectUseCase {
     if (keepTrust) await this.trust.set(slug, saved, true)
     const trusted = await this.trust.isTrusted(slug, saved)
     this.events.emit(slug, 'project-changed', { version })
-    return { version, trusted, history: await this.history.state(slug) }
+    // What will not run, and why, said plainly rather than left to be inferred
+    // from `trusted: false`. An agent that has just written a custom scene has
+    // no other way to learn that the thing it wrote is a placeholder until
+    // somebody reads it.
+    const code = trusted
+      ? undefined
+      : {
+          parts: await this.trust.standing(slug, saved),
+          note: 'This project carries code — a custom scene or a plugin of its own. It is drawn as a placeholder, and renders are refused, until the user reads it and presses "Trust and run them" in the editor.',
+        }
+    return {
+      version,
+      trusted,
+      ...(code ? { code } : {}),
+      history: await this.history.state(slug),
+    }
   }
 }

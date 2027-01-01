@@ -365,6 +365,38 @@ describe('mcp tools', () => {
     expect(missed.text).toContain('nope')
   })
 
+  test('a write that adds code says so, and what will not run', async () => {
+    const { call } = await boot()
+    const { json: made } = await call('create_project', { name: 'Coded' })
+    const read = await call('get_project', { slug: made.slug })
+    const written = await call('update_project', {
+      slug: made.slug,
+      baseVersion: read.json.version,
+      project: custom('export function draw() {}'),
+    })
+    expect(written.json.trusted).toBe(false)
+    // Not left to be inferred from `trusted: false`: the scene that will not
+    // run is named, and the answer says what has to happen.
+    expect(written.json.code.parts).toEqual([
+      expect.objectContaining({ kind: 'scene', id: 'c', standing: 'new' }),
+    ])
+    expect(written.json.code.note).toContain('Trust and run them')
+  })
+
+  test('and a write with no code in it says nothing about trust', async () => {
+    const { call } = await boot()
+    const { json: made } = await call('create_project', { name: 'Plain' })
+    const read = await call('get_project', { slug: made.slug })
+    const written = await call('update_scene', {
+      slug: made.slug,
+      baseVersion: read.json.version,
+      scene: read.json.project.scenes[0].id,
+      patch: { caption: 'Still no code' },
+    })
+    expect(written.json.trusted).toBe(true)
+    expect(written.json.code).toBeUndefined()
+  })
+
   test('every tool describes its arguments', async () => {
     const { mcp } = await boot()
     const tool = (name: string) => mcp.getTools().find((t) => t.name === name)!

@@ -15,10 +15,11 @@ import { z } from 'zod'
 import { SLUG, type Project } from '@/core/project/project'
 import type { Workspace } from '@/core/storage/workspace'
 import { ProjectEvents } from '../services/project-events.service'
-import { WORKSPACE } from '../tokens'
+import { TRUST, WORKSPACE } from '../tokens'
 import { CreateProjectUseCase } from '../use-cases/create-project.use-case'
 import { GetProjectUseCase } from '../use-cases/get-project.use-case'
 import { SetTrustUseCase, TrustMovedOn } from '../use-cases/set-trust.use-case'
+import type { Trust } from '@/core/storage/trust'
 import { UpdateProjectUseCase } from '../use-cases/update-project.use-case'
 
 @Controller()
@@ -30,6 +31,7 @@ export class ProjectsController {
     private readonly getProject: GetProjectUseCase,
     private readonly updateProject: UpdateProjectUseCase,
     private readonly setTrustUseCase: SetTrustUseCase,
+    @Inject(TRUST) private readonly trust: Trust,
   ) {}
 
   @McpTool({
@@ -90,6 +92,20 @@ export class ProjectsController {
       baseVersion: String(baseVersion ?? ''),
       from: viaAgent ? 'agent' : fromEditor ? 'editor' : 'app',
     })
+  }
+
+  /**
+   * What a trust decision here would be about: each piece of code the project
+   * carries, and whether it is new, changed since the last decision, or the
+   * same code that was trusted before.
+   */
+  @Get('/:slug/trust')
+  async trustStanding(ctx: RequestContext) {
+    const { project } = await this.ws.read(ctx.params.slug)
+    return {
+      trusted: await this.trust.isTrusted(ctx.params.slug, project),
+      parts: await this.trust.standing(ctx.params.slug, project),
+    }
   }
 
   @Post('/:slug/trust')
