@@ -3,7 +3,8 @@
 import { mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { probeSeconds } from '@/core/media/media'
-import { measureGain, measureTrim } from '@/core/media/silence'
+import { measureGain, measureSilence } from '@/core/media/silence'
+import { spreadOverSpeech } from '@/core/media/speech-words'
 import type { Project, Scene } from '@/core/project/project'
 import type { Clip, Word } from '@/core/project/timeline'
 import { withWorkdir } from '@/core/storage/workdir'
@@ -23,12 +24,17 @@ async function readMade(ws: Workspace, slug: string): Promise<Made> {
 }
 
 /** A recording as the timeline should see it: its speech, without the dead air at each end. */
-async function recordedClip(ws: Workspace, slug: string, path: string): Promise<Clip> {
+async function recordedClip(ws: Workspace, slug: string, path: string, spoken = ''): Promise<Clip> {
   return withWorkdir(ws, slug, [path], async (dir) => {
     const file = join(dir, path)
     const seconds = await probeSeconds(file)
-    const trim = await measureTrim(file, seconds)
+    const { trim, runs } = await measureSilence(file, seconds)
     const whole = trim.start === 0 && trim.end === seconds
+    // A microphone reports no word times, so without this the caption spreads
+    // the line evenly and lights a word that has not been said yet the moment
+    // anyone pauses. This is where the speech is, not what was said in it.
+    const said = spoken.trim().split(/\s+/).filter(Boolean)
+    const words = said.length ? spreadOverSpeech(said, runs, trim.start, trim.end) : undefined
     // A recording's level is the microphone's and the room's; the synthetic
     // voice's is always the same. Measured here, the two arrive at one level
     // and the music ducks by the same amount under either.
@@ -39,6 +45,7 @@ async function recordedClip(ws: Workspace, slug: string, path: string): Promise<
         seconds: whole ? seconds : Number((trim.end - trim.start).toFixed(3)),
         ...(whole ? {} : { trim }),
         ...(gain === undefined ? {} : { gain }),
+        ...(words ? { words } : {}),
       },
       outputs: [],
     }
@@ -57,7 +64,7 @@ export async function clipLengths(
     if (scene.voice === 'recording' && (await ws.stat(slug, recordingPath(scene.id)))) {
       // A take's length was its whole probed duration, so the moment between
       // pressing record and speaking pushed this scene and every scene after it.
-      out[scene.id] = await recordedClip(ws, slug, recordingPath(scene.id))
+      out[scene.id] = await recordedClip(ws, slug, recordingPath(scene.id), scene.spoken)
     } else if (
       scene.spoken.trim() &&
       made[scene.id]?.stamp === stampOf(project, scene) &&
