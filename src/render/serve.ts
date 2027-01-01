@@ -7,8 +7,9 @@
 import { createServer } from 'node:http'
 import { createReadStream, realpathSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { join, relative, resolve, sep } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { formatToken } from '@/core/render/render-project'
+import { THREE_LIBS, threeLibsDir } from '@/core/render/three-libs'
 import { isLocalRequest } from '@/middleware/local-only'
 import { APP_POLICY } from '@/middleware/project-page-csp'
 import { renderPage, type RenderPageData } from './html'
@@ -23,6 +24,7 @@ import { renderPage, type RenderPageData } from './html'
  */
 const TYPES: Record<string, string> = {
   '.js': 'text/javascript',
+  '.wasm': 'application/wasm',
   '.map': 'application/json',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -121,7 +123,22 @@ export async function servePage(
     // the server lives as long as one render, but a page in the browser can
     // resolve a name of its own to 127.0.0.1 and then read what answers there.
     if (!isLocalRequest(req)) return send(403, 'text/plain', 'forbidden')
-    if (url.pathname === `/render/player.js`) return file(source.script, res, APP_POLICY)
+    // The page's own bundle and whatever it splits out of itself — the 3D stage
+    // and the post chain are separate chunks, and a page that cannot fetch them
+    // renders a scene without them rather than failing.
+    const asset = url.pathname.startsWith('/render/')
+      ? inside(dirname(source.script), url.pathname.slice('/render/'.length))
+      : undefined
+    if (asset) return file(asset, res, APP_POLICY)
+    // The decoders a compressed model's loaders fetch by name, read from the
+    // installed three. The same five files the app's /three route serves.
+    const decoder = url.pathname.startsWith('/three/')
+      ? url.pathname.slice('/three/'.length)
+      : undefined
+    if (decoder !== undefined) {
+      if (!(decoder in THREE_LIBS)) return send(404, 'text/plain', 'no such decoder')
+      return file(join(threeLibsDir(), decoder), res, APP_POLICY)
+    }
     const page = url.pathname.match(/^\/p\/([^/]+)\/render\/([^/]+)$/)
     if (page) {
       if (page[1] !== slug) return send(404, 'text/plain', 'no such project')

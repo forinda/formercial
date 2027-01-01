@@ -19,7 +19,7 @@ export default defineConfig({
     sourcemap: true,
     // The 3D stage and the post chain stay split out, as they are in the app:
     // a project with no 3D in it should not download three.
-    rollupOptions: {
+    rolldownOptions: {
       input: 'src/render/page.ts',
       output: { format: 'es', entryFileNames: 'player.js', chunkFileNames: '[name]-[hash].js' },
     },

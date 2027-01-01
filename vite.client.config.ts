@@ -30,5 +30,5 @@ export default defineConfig(({ isSsrBuild }) => ({
   build: isSsrBuild
     ? // public/ is served from dist/client; the render bundle doesn't need a copy.
       { outDir: 'dist/ssr', copyPublicDir: false }
-    : { outDir: 'dist/client', manifest: true, rollupOptions: { input: 'src/client/main.tsx' } },
+    : { outDir: 'dist/client', manifest: true, rolldownOptions: { input: 'src/client/main.tsx' } },
 }))

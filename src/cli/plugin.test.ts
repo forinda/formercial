@@ -70,10 +70,10 @@ describe('kick formercial', () => {
       'voice',
       'render',
       'check',
+      'drivers',
       'history',
       'rollback',
       'name',
-      'drivers',
       'preview',
       'mcp',
     ])

@@ -39,7 +39,8 @@
     "test:scripts": "node --test \"scripts/*.test.mjs\"",
     "release": "node scripts/release.mjs",
     "release:dry": "node scripts/release.mjs --dry-run",
-    "pack:check": "node scripts/pack-check.mjs"
+    "pack:check": "node scripts/pack-check.mjs",
+    "build:headless": "vite build --config vite.render.config.ts && vite build --config vite.headless.config.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

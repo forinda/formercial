@@ -1,47 +1,25 @@
-// `kick formercial …`: make, voice and render commercials without opening the app.
-// Registered in kick.config.ts; add your own commands next to it with another
-// defineCliPlugin.
+// `kick formercial …`: make, voice and render commercials without opening the
+// app. Registered in kick.config.ts; add your own commands next to it with
+// another defineCliPlugin.
+//
+// The commands that do not need the app live in commands.ts, which the
+// published `formercial` bin calls too. What is left here is this front door's
+// wiring, and the commands that do need the app: history, rollback, name,
+// preview and mcp.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { defineCliPlugin, type KickCliPlugin } from '@forinda/kickjs-cli'
-import { FORMATS, slugFrom, starterProject, type Format } from '@/core/project/project'
-import { createRegistry, driverReport, type FormercialConfig } from '@/core/render/registry'
-import { renderProject } from '@/core/render/render-project'
-import { MIN_TEXT_PX, smallText, type SmallText } from '@/core/project/doodle-layout'
-import { clipLengths, voiceProject } from '@/core/voice/voice-project'
-import { FormercialSettings, checkFps } from '@/core/settings'
-import { createTrust } from '@/core/storage/trust'
-import { fromPreset, presets, storePresetFonts } from '@/presets'
-import { openWorkspace } from '@/core/storage/open'
+import type { FormercialConfig } from '@/core/render/registry'
+import { FormercialSettings } from '@/core/settings'
 import { diskFiles } from '@/core/storage/disk'
-import { createWorkspace } from '@/core/storage/workspace'
-import type { Workspace } from '@/core/storage/workspace'
-import { PLAYER_BUNDLE, servePage } from '@/render/serve'
+import { openWorkspace } from '@/core/storage/open'
+import { presets } from '@/presets'
+import { commands, resolveProject, smallTextLines, startPage } from './commands'
 
-/** One line per doodle whose words are too small to read in a format. */
-export const smallTextLines = (found: SmallText[]) =>
-  found.map(
-    (f) =>
-      `${f.scene} block ${f.block + 1} (${f.format}): "${f.text.slice(0, 40)}" draws at ${f.px}px, under ${MIN_TEXT_PX}px`,
-  )
-
-/** A slug under the projects folder, or a path to a project folder. */
-export function resolveProject(arg: string, projectRoot: string): { root: string; slug: string } {
-  const asPath = isAbsolute(arg) ? arg : resolve(projectRoot, arg)
-  if (
-    arg.includes('/') ||
-    (existsSync(asPath) &&
-      statSync(asPath).isDirectory() &&
-      existsSync(join(asPath, 'project.json')))
-  ) {
-    return { root: dirname(asPath), slug: basename(asPath) }
-  }
-  const root = resolve(projectRoot, FormercialSettings.get().projects)
-  return { root, slug: arg }
-}
+export { resolveProject, smallTextLines }
 
 const freePort = () =>
   new Promise<number>((ok, fail) => {
@@ -52,50 +30,6 @@ const freePort = () =>
       s.close(() => ok(port))
     })
   })
-
-/**
- * Serve the render page itself, without the app behind it.
- *
- * A render needs three things from a server: the page, the page's bundle, and
- * the project's own files. `kick dev` provided those along with Inertia, React,
- * SQLite, the editor, the arcade and everything else in the repo.
- */
-async function startPage(
-  projectRoot: string,
-  root: string,
-  slug: string,
-  ws: Workspace,
-): Promise<{ origin: string; stop(): void }> {
-  const script = join(projectRoot, PLAYER_BUNDLE)
-  if (!existsSync(script)) {
-    // Same as the mcp command does for dist/index.js: build it rather than tell
-    // the user to. Stderr, so nothing lands in a progress line.
-    const built = spawnSync(
-      'pnpm',
-      ['exec', 'vite', 'build', '--config', 'vite.render.config.ts'],
-      {
-        cwd: projectRoot,
-        stdio: ['ignore', process.stderr, process.stderr],
-      },
-    )
-    if (built.status !== 0 || !existsSync(script))
-      throw new Error(`couldn't build the render page (${PLAYER_BUNDLE})`)
-  }
-  const { project } = await ws.read(slug)
-  const clips = Object.fromEntries(
-    Object.entries(await clipLengths(ws, slug, project)).flatMap(([id, c]) => (c ? [[id, c]] : [])),
-  )
-  const trusted = await createTrust({ workspace: root }).isTrusted(slug, project)
-  const served = await servePage(slug, {
-    script,
-    files: join(root, slug),
-    data: (format) =>
-      format in FORMATS
-        ? { slug, project, clips, format: format as Format, trusted, files: `/p/${slug}/file` }
-        : undefined,
-  })
-  return { origin: served.origin, stop: () => void served.stop() }
-}
 
 /** Start `kick dev` on a free port so a driver has a render page to open. */
 async function startApp(
@@ -154,23 +88,14 @@ export function formercialCliPlugin(config: FormercialConfig): KickCliPlugin {
   return defineCliPlugin({
     name: 'formercial',
     register(program, ctx) {
-      const registry = createRegistry(config)
-      /**
-       * A project folder as a workspace.
-       *
-       * Without `history`, the filesystem and nothing else: no SQLite, no
-       * database client, no schema — none of which a render has any use for.
-       * They are an editor feature, and `history`, `rollback` and `name` are
-       * the three commands that ask for one.
-       */
-      const open = (arg: string, history = false) => {
+      const cmd = commands({ projectRoot: ctx.projectRoot, log: ctx.log, config })
+      /** A project folder as a workspace, with the history these commands need. */
+      const open = (arg: string) => {
         const { root, slug } = resolveProject(arg, ctx.projectRoot)
         return {
           root,
           slug,
-          ws: history
-            ? openWorkspace(diskFiles({ root }), { cwd: ctx.projectRoot, root })
-            : createWorkspace(diskFiles({ root })),
+          ws: openWorkspace(diskFiles({ root }), { cwd: ctx.projectRoot, root }),
         }
       }
       const group = program
@@ -186,33 +111,12 @@ export function formercialCliPlugin(config: FormercialConfig): KickCliPlugin {
             .map((p) => p.id)
             .join(', ')}`,
         )
-        .action(async (name: string, opts: { preset?: string }) => {
-          const { root, slug, ws } = open(slugFrom(name))
-          const { voice } = FormercialSettings.get()
-          await ws.write(
-            slug,
-            opts.preset ? fromPreset(opts.preset, name, voice) : starterProject(name, voice),
-            null,
-            'cli',
-          )
-          if (opts.preset) await storePresetFonts(ws, slug, opts.preset)
-          ctx.log(`Created ${join(root, slug).replace(`${ctx.projectRoot}/`, '')}/project.json`)
-        })
+        .action((name: string, opts: { preset?: string }) => cmd.create(name, opts))
 
       group
         .command('voice <project>')
         .description('Generate any missing or changed voice lines')
-        .action(async (arg: string) => {
-          const { slug, ws } = open(arg)
-          const provider = registry.voices.get('edge-tts')!
-          const check = await provider.check()
-          if (!check.ok)
-            throw new Error(`${provider.name} can't run here: ${check.missing.join(', ')}`)
-          const clips = await voiceProject(ws, slug, provider, {
-            onProgress: (done, total) => ctx.log(`voice ${done}/${total}`),
-          })
-          ctx.log(`${Object.values(clips).filter(Boolean).length} scene(s) voiced`)
-        })
+        .action((arg: string) => cmd.voice(arg))
 
       group
         .command('render <project>')
@@ -221,9 +125,9 @@ export function formercialCliPlugin(config: FormercialConfig): KickCliPlugin {
         .option('--driver <name>', 'render driver (default: FORMERCIAL_DRIVER, or chromium-ffmpeg)')
         .option('--fps <n>', 'frames per second (default: FORMERCIAL_FPS, or 30)')
         .option('--seconds <n>', 'render only the first N seconds')
-        .option('--origin <url>', 'a running app to render from (default: start one)')
+        .option('--origin <url>', 'a running app to render from (default: serve the page)')
         .action(
-          async (
+          (
             arg: string,
             opts: {
               format: string
@@ -232,78 +136,24 @@ export function formercialCliPlugin(config: FormercialConfig): KickCliPlugin {
               seconds?: string
               origin?: string
             },
-          ) => {
-            const { root, slug, ws } = open(arg)
-            const driverName = opts.driver ?? FormercialSettings.get().driver
-            const driver = registry.drivers.get(driverName)
-            if (!driver)
-              throw new Error(
-                `no render driver "${driverName}" (kick formercial drivers lists them)`,
-              )
-            const check = await driver.check()
-            if (!check.ok)
-              throw new Error(`${driver.name} can't run here: ${check.missing.join(', ')}`)
-            const fps = opts.fps === undefined ? FormercialSettings.get().fps : checkFps(opts.fps)
-            const { project } = await ws.read(slug)
-            if (!(await createTrust({ workspace: root }).isTrusted(slug, project))) {
-              throw new Error(
-                `${slug} has custom scenes you haven't trusted: open it in the app (kick formercial preview ${arg}) and trust it first`,
-              )
-            }
-            const formats = (opts.format === 'all' ? project.formats : [opts.format]) as Format[]
-            if (!formats.every((f) => f in FORMATS))
-              throw new Error('--format is 16:9, 9:16, 1:1 or all')
-            for (const line of smallTextLines(smallText(project, formats)))
-              ctx.log(`small text: ${line}`)
-            const voice = registry.voices.get('edge-tts')!
-            const canVoice = (await voice.check()).ok
-            if (!canVoice) ctx.log('edge-tts not found: rendering with the clips already made')
-            const app = opts.origin
-              ? { origin: opts.origin, stop() {} }
-              : await startPage(ctx.projectRoot, root, slug, ws)
-            try {
-              for (const format of formats) {
-                const out = await renderProject({
-                  ws,
-                  slug,
-                  format,
-                  driver,
-                  fps,
-                  seconds: opts.seconds ? Number(opts.seconds) : undefined,
-                  origin: app.origin,
-                  voice: canVoice ? voice : undefined,
-                  onProgress: (p) =>
-                    p.phase === 'frames' &&
-                    p.frames &&
-                    ctx.log(`${format} ${Math.round(((p.frame ?? 0) / p.frames) * 100)}%`),
-                })
-                ctx.log(`${format}: ${join(root, slug, out.mp4)}`)
-              }
-            } finally {
-              app.stop()
-            }
-          },
+          ) => cmd.render(arg, opts),
         )
 
       group
         .command('check <project>')
         .description("List doodle words too small to read in any of the project's formats")
-        .action(async (arg: string) => {
-          const { slug, ws } = open(arg)
-          const lines = smallTextLines(smallText((await ws.read(slug)).project))
-          for (const line of lines) ctx.log(line)
-          ctx.log(
-            lines.length
-              ? `${lines.length} doodle(s) with small text`
-              : 'all doodle text reads fine',
-          )
-        })
+        .action((arg: string) => cmd.check(arg))
+
+      group
+        .command('drivers')
+        .description('List render drivers and what each one needs')
+        .action(() => cmd.drivers())
 
       group
         .command('history <project>')
         .description('List the steps a project has been through')
         .action(async (arg: string) => {
-          const { slug, ws } = open(arg, true)
+          const { slug, ws } = open(arg)
           if (!ws.history) throw new Error("history is off: SQLite couldn't start")
           await ws.remember(slug, await ws.getFile(slug, 'project.json'), 'outside')
           const current = (await ws.history.head(slug))?.id
@@ -320,7 +170,7 @@ export function formercialCliPlugin(config: FormercialConfig): KickCliPlugin {
         .command('rollback <project> <step>')
         .description('Put a project back to a step from history; the steps after it are kept')
         .action(async (arg: string, step: string) => {
-          const { slug, ws } = open(arg, true)
+          const { slug, ws } = open(arg)
           await ws.restore(slug, Number(step))
           ctx.log(`${slug} is back at step ${step}`)
         })
@@ -329,27 +179,16 @@ export function formercialCliPlugin(config: FormercialConfig): KickCliPlugin {
         .command('name <project> <step> [name]')
         .description('Name a step, like "v1"; leave the name out to clear it')
         .action(async (arg: string, step: string, name?: string) => {
-          const { slug, ws } = open(arg, true)
+          const { slug, ws } = open(arg)
           if (!ws.history) throw new Error("history is off: SQLite couldn't start")
           await ws.history.setLabel(slug, Number(step), name?.trim() || null)
-        })
-
-      group
-        .command('drivers')
-        .description('List render drivers and what each one needs')
-        .action(async () => {
-          for (const { name, check } of await driverReport(registry)) {
-            ctx.log(
-              `${name.padEnd(20)} ${check.ok ? 'ready' : `missing: ${check.missing.join(', ')}`}`,
-            )
-          }
         })
 
       group
         .command('preview <project>')
         .description('Start the app and print the editor address')
         .action(async (arg: string) => {
-          const { root, slug } = open(arg)
+          const { root, slug } = resolveProject(arg, ctx.projectRoot)
           const app = await startApp(ctx.projectRoot, root)
           ctx.log(`Editing ${slug}: ${app.origin}/p/${slug}  (Ctrl+C to stop)`)
           await new Promise<void>((done) => process.once('SIGINT', () => (app.stop(), done())))
