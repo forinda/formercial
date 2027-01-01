@@ -258,8 +258,17 @@ export function sfxWav(name: SfxName): Uint8Array {
   return made
 }
 
-/** Where a transition's sound is written inside the work folder. */
-export const SFX_DIR = 'media/sfx/'
+/**
+ * Where a transition's sound is written inside the work folder.
+ *
+ * Deliberately not under `media/`. A project's own sounds must match
+ * `^media/...`, so nothing a project can author will ever land on one of these
+ * paths — which matters, because a file staged here is written from bytes this
+ * build computed rather than read from the project. A project that happened to
+ * name a sound `media/sfx/slide.wav` would otherwise have had it replaced by
+ * the synthesised one, even with `sfx: false`.
+ */
+export const SFX_DIR = '.sfx/'
 export const sfxPath = (name: SfxName) => `${SFX_DIR}${name}.wav`
 
 /**

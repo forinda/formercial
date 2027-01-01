@@ -18,8 +18,8 @@ describe('the sound a cut gets for free', () => {
     )
     expect(out.scenes.map((s) => s.sounds?.[0]?.file)).toEqual([
       undefined,
-      'media/sfx/slide.wav',
-      'media/sfx/zoom.wav',
+      '.sfx/slide.wav',
+      '.sfx/zoom.wav',
     ])
   })
 
@@ -59,10 +59,7 @@ describe('the sound a cut gets for free', () => {
       { sfx: true, scenes: [scene('a', 'cut'), scene('b', 'flip')] } as never,
       before,
     )
-    expect(out.scenes[1].sounds).toEqual([
-      own,
-      expect.objectContaining({ file: 'media/sfx/flip.wav' }),
-    ])
+    expect(out.scenes[1].sounds).toEqual([own, expect.objectContaining({ file: '.sfx/flip.wav' })])
   })
 
   test('a transition a plugin registered is passed over rather than guessed at', () => {
@@ -86,19 +83,28 @@ describe('the sound a cut gets for free', () => {
     expect(sfxFilesFor(out).sort()).toEqual(['slide', 'zoom'])
   })
 
-  test('a project sound that merely lives under media/ is not mistaken for a default', () => {
+  test('a project sound named like a default is still the project’s own', () => {
+    // The sharp case: a project may legitimately hold media/sfx/slide.wav. It
+    // must still be read from the project and never overwritten by the
+    // synthesised slide, and with sfx off nothing is generated at all.
+    const mine = { file: 'media/sfx/slide.wav', at: 0, volume: 1, pan: 0 }
     const before: Timeline = {
-      scenes: [
-        {
-          id: 'a',
-          start: 0,
-          length: 10,
-          sounds: [{ file: 'media/sfx/mine.wav', at: 0, volume: 1, pan: 0 }],
-        },
-      ],
+      scenes: [{ id: 'a', start: 0, length: 10, sounds: [mine] }],
       total: 10,
     }
     expect(sfxFilesFor(before)).toEqual([])
+    const out = withTransitionSfx({ sfx: false, scenes: [scene('a', 'slide')] } as never, before)
+    expect(out.scenes[0].sounds).toEqual([mine])
+    expect(sfxFilesFor(out)).toEqual([])
+  })
+
+  test('a generated sound never shares a path with one a project could author', () => {
+    const out = withTransitionSfx(
+      { sfx: true, scenes: [scene('a', 'cut'), scene('b', 'slide')] } as never,
+      line('a', 'b'),
+    )
+    for (const s of out.scenes)
+      for (const sound of s.sounds ?? []) expect(sound.file.startsWith('media/')).toBe(false)
   })
 })
 
@@ -111,8 +117,8 @@ describe('the sound as ffmpeg finally sees it', () => {
       line('a', 'b', 'c'),
     )
     const { filter, inputs } = audioGraph(out)
-    expect(inputs).toContain('media/sfx/slide.wav')
-    expect(inputs).toContain('media/sfx/zoom.wav')
+    expect(inputs).toContain('.sfx/slide.wav')
+    expect(inputs).toContain('.sfx/zoom.wav')
     // line() puts the scenes at 0, 10 and 20 seconds.
     expect(filter).toContain('adelay=10000:all=1')
     expect(filter).toContain('adelay=20000:all=1')
@@ -128,7 +134,7 @@ describe('the sound as ffmpeg finally sees it', () => {
       line('a', 'b', 'c'),
     )
     const { filter, inputs } = audioGraph(out)
-    expect(inputs.filter((f) => f === 'media/sfx/slide.wav')).toHaveLength(1)
+    expect(inputs.filter((f) => f === '.sfx/slide.wav')).toHaveLength(1)
     // Two uses, so the decoded stream is split rather than the file reopened.
     expect(filter).toContain('asplit=2')
   })

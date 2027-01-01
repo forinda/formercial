@@ -130,7 +130,12 @@ describe('the default transition sounds', () => {
     expect(hasSfx('__proto__')).toBe(false)
   })
 
-  test('the path stays under media/, where a project sound is allowed to live', () => {
-    for (const name of sfxNames()) expect(sfxPath(name)).toMatch(/^media\/sfx\/[a-z]+\.wav$/)
+  test('the path is one no project could have written', () => {
+    // A project's sounds must match `^media/...`, so staying out of media/ is
+    // what makes it impossible for a generated file to land on an authored one.
+    for (const name of sfxNames()) {
+      expect(sfxPath(name)).toMatch(/^\.sfx\/[a-z]+\.wav$/)
+      expect(sfxPath(name).startsWith('media/')).toBe(false)
+    }
   })
 })
