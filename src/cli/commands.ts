@@ -12,7 +12,9 @@ import { FORMATS, slugFrom, starterProject, type Format } from '@/core/project/p
 import { MIN_TEXT_PX, smallText, type SmallText } from '@/core/project/doodle-layout'
 import {
   createRegistry,
+  alignerReport,
   driverReport,
+  firstAligner,
   voiceReport,
   type FormercialConfig,
 } from '@/core/render/registry'
@@ -104,6 +106,7 @@ export async function startPage(
 export function doctorReport(
   drivers: { name: string; check: Check }[],
   voices: { name: string; check: Check }[],
+  aligners: { name: string; check: Check }[] = [],
 ): { lines: string[]; canRender: boolean } {
   const say = ({ name, check }: { name: string; check: Check }) =>
     `  ${name.padEnd(20)} ${check.ok ? 'ready' : `missing: ${check.missing.join(', ')}`}`
@@ -116,6 +119,10 @@ export function doctorReport(
       ...drivers.map(say),
       'Voices',
       ...voices.map(say),
+      // Listed apart from the rest because nothing here stops a render. An
+      // aligner only makes a recording's captions exact; without one the
+      // words are placed from where the speech is, which is close.
+      ...(aligners.length ? ['Aligners (optional)', ...aligners.map(say)] : []),
       '',
       !canRender
         ? 'No render driver can run here: a render would fail at the first frame.'
@@ -168,6 +175,7 @@ export function commands(ctx: CliContext) {
       if (!check.ok) throw new Error(`${provider.name} can't run here: ${check.missing.join(', ')}`)
       const clips = await voiceProject(ws, slug, provider, {
         onProgress: (done, total) => ctx.log(`voice ${done}/${total}`),
+        aligner: await firstAligner(registry),
       })
       ctx.log(`${Object.values(clips).filter(Boolean).length} scene(s) voiced`)
     },
@@ -223,6 +231,9 @@ export function commands(ctx: CliContext) {
             seconds: opts.seconds ? Number(opts.seconds) : undefined,
             origin: app.origin,
             voice: canVoice ? voice : undefined,
+            // Optional by design: without one a recording's words are placed
+            // from where its speech is, and the render is otherwise the same.
+            aligner: await firstAligner(registry),
             onProgress: (p) =>
               p.phase === 'frames' &&
               p.frames &&
@@ -254,7 +265,11 @@ export function commands(ctx: CliContext) {
      * render, so a setup script can act on it.
      */
     async doctor(): Promise<boolean> {
-      const report = doctorReport(await driverReport(registry), await voiceReport(registry))
+      const report = doctorReport(
+        await driverReport(registry),
+        await voiceReport(registry),
+        await alignerReport(registry),
+      )
       for (const line of report.lines) ctx.log(line)
       return report.canRender
     },

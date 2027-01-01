@@ -9,6 +9,8 @@ import type { Project, Scene } from '@/core/project/project'
 import type { Clip, Word } from '@/core/project/timeline'
 import { withWorkdir } from '@/core/storage/workdir'
 import type { Workspace } from '@/core/storage/workspace'
+import type { Aligner } from './aligner'
+import { shiftInto } from './aligner'
 import type { VoiceProvider } from './provider'
 
 type Made = Record<string, { stamp: string; seconds: number; words?: Word[] }>
@@ -17,6 +19,14 @@ const MADE = 'voice/.made.json'
 export const ttsPath = (id: string) => `voice/${id}.tts.mp3`
 export const recordingPath = (id: string) => `voice/${id}.rec.webm`
 const stampOf = (p: Project, s: Scene) => `${p.voice.tts}|${p.voice.rate}|${s.spoken.trim()}`
+/**
+ * What an alignment describes: this recording, and this line said in it.
+ *
+ * The size stands in for the audio, as the text and voice stand in for a
+ * generated clip: re-record the take and the size moves, so the old word
+ * times go with it rather than outliving the audio they were measured from.
+ */
+const recStampOf = (size: number, spoken: string) => `rec|${size}|${spoken.trim()}`
 
 async function readMade(ws: Workspace, slug: string): Promise<Made> {
   const bytes = await ws.getFile(slug, MADE)
@@ -24,17 +34,25 @@ async function readMade(ws: Workspace, slug: string): Promise<Made> {
 }
 
 /** A recording as the timeline should see it: its speech, without the dead air at each end. */
-async function recordedClip(ws: Workspace, slug: string, path: string, spoken = ''): Promise<Clip> {
+async function recordedClip(
+  ws: Workspace,
+  slug: string,
+  path: string,
+  spoken = '',
+  aligned?: Word[],
+): Promise<Clip> {
   return withWorkdir(ws, slug, [path], async (dir) => {
     const file = join(dir, path)
     const seconds = await probeSeconds(file)
     const { trim, runs } = await measureSilence(file, seconds)
     const whole = trim.start === 0 && trim.end === seconds
-    // A microphone reports no word times, so without this the caption spreads
-    // the line evenly and lights a word that has not been said yet the moment
-    // anyone pauses. This is where the speech is, not what was said in it.
+    // A microphone reports no word times at all. An aligner's, if one has been
+    // run over this take, and otherwise
+    // the speech's own shape. Both beat spreading the line evenly across the
+    // clip, which says a word into every pause.
     const said = spoken.trim().split(/\s+/).filter(Boolean)
-    const words = said.length ? spreadOverSpeech(said, runs, trim.start, trim.end) : undefined
+    const words =
+      aligned ?? (said.length ? spreadOverSpeech(said, runs, trim.start, trim.end) : undefined)
     // A recording's level is the microphone's and the room's; the synthetic
     // voice's is always the same. Measured here, the two arrive at one level
     // and the music ducks by the same amount under either.
@@ -61,10 +79,13 @@ export async function clipLengths(
   const made = await readMade(ws, slug)
   const out: Record<string, Clip | undefined> = {}
   for (const scene of project.scenes) {
-    if (scene.voice === 'recording' && (await ws.stat(slug, recordingPath(scene.id)))) {
+    const rec = scene.voice === 'recording' ? await ws.stat(slug, recordingPath(scene.id)) : null
+    if (rec) {
       // A take's length was its whole probed duration, so the moment between
       // pressing record and speaking pushed this scene and every scene after it.
-      out[scene.id] = await recordedClip(ws, slug, recordingPath(scene.id), scene.spoken)
+      const entry = made[scene.id]
+      const fresh = entry?.stamp === recStampOf(rec.size, scene.spoken) ? entry.words : undefined
+      out[scene.id] = await recordedClip(ws, slug, recordingPath(scene.id), scene.spoken, fresh)
     } else if (
       scene.spoken.trim() &&
       made[scene.id]?.stamp === stampOf(project, scene) &&
@@ -100,15 +121,66 @@ function withSceneGain(
   return clips
 }
 
+/**
+ * Run the aligner over every recording that has not been aligned already.
+ *
+ * Here and not in `clipLengths`, which is read by the editor, the preview and
+ * the check on every request: alignment takes seconds per clip and a model is
+ * loaded to do it. So it happens once, beside making the spoken clips, and is
+ * kept in the same file under the same kind of stamp. Everything that reads
+ * afterwards just finds the words already there.
+ */
+async function alignRecordings(
+  ws: Workspace,
+  slug: string,
+  project: Project,
+  made: Made,
+  clips: Record<string, Clip | undefined>,
+  aligner: Aligner,
+): Promise<Record<string, Clip | undefined>> {
+  const out = { ...clips }
+  let wrote = false
+  for (const scene of project.scenes) {
+    if (scene.voice !== 'recording' || !scene.spoken.trim()) continue
+    const path = recordingPath(scene.id)
+    const rec = await ws.stat(slug, path)
+    const clip = out[scene.id]
+    if (!rec || !clip) continue
+    const stamp = recStampOf(rec.size, scene.spoken)
+    if (made[scene.id]?.stamp === stamp && made[scene.id]?.words) continue
+    const words = await withWorkdir(ws, slug, [path], async (dir) => ({
+      result: await aligner.align(join(dir, path), scene.spoken),
+      outputs: [],
+    }))
+    // Nothing recognised, or too little of it to trust. The clip keeps the
+    // times it already has, from where its speech is.
+    if (!words?.length) continue
+    // The aligner timed the file; the timeline counts from where the speech
+    // starts, which is what the trim took off the front.
+    const placed = shiftInto(words, clip.trim?.start ?? 0, clip.seconds)
+    made[scene.id] = { stamp, seconds: clip.seconds, words: placed }
+    out[scene.id] = { ...clip, words: placed }
+    wrote = true
+  }
+  if (wrote) await ws.putFile(slug, MADE, JSON.stringify(made, null, 2))
+  return out
+}
+
 export async function voiceProject(
   ws: Workspace,
   slug: string,
   provider: VoiceProvider,
-  opts: { only?: string; onProgress?: (done: number, total: number) => void } = {},
+  opts: {
+    only?: string
+    onProgress?: (done: number, total: number) => void
+    /** Word times for recordings, when one can run here. */
+    aligner?: Aligner
+  } = {},
 ): Promise<Record<string, Clip | undefined>> {
   const { project } = await ws.read(slug)
   const made = await readMade(ws, slug)
-  const clips = await clipLengths(ws, slug, project)
+  let clips = await clipLengths(ws, slug, project)
+  if (opts.aligner) clips = await alignRecordings(ws, slug, project, made, clips, opts.aligner)
   // Only what this call makes: clipLengths has already levelled what it found,
   // and a second pass over those would add the scene's gain to itself.
   const fresh: Record<string, Clip | undefined> = {}
