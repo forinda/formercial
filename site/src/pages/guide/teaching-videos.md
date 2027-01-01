@@ -30,7 +30,7 @@ The pattern sets the order, not the words. If every video opens with "Why does t
 
 2. **Write one idea per scene.** Put the narration in `spoken`. Short scenes are easy to reorder, cut and reuse.
 
-3. **Generate the voice before you time the drawings.** Then set `at` on each stroke, so it appears as the matching word is spoken. See [Doodle videos](./doodles#tips).
+3. **Generate the voice before you time the drawings.** Then set `at` on each stroke, so it appears as the matching word is spoken. See [Doodle videos](/guide/doodles#tips).
 
    ```bash
    pnpm kick formercial voice my-lesson

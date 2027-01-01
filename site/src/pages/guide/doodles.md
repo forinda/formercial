@@ -6,9 +6,9 @@ A doodle is a drawing that draws itself, with a pen following each line. It suit
 pnpm kick formercial new "How a bulb works" --preset doodle-light-bulb
 ```
 
-Or choose **Doodle lesson: why a light bulb glows** on the projects page. It's a complete lesson on one idea, following the [lesson pattern](./teaching-videos). Reword its scenes to make it yours.
+Or choose **Doodle lesson: why a light bulb glows** on the projects page. It's a complete lesson on one idea, following the [lesson pattern](/guide/teaching-videos). Reword its scenes to make it yours.
 
-Creating it downloads its fonts into the project, as with every preset. See [Make your own](./getting-started#make-your-own).
+Creating it downloads its fonts into the project, as with every preset. See [Make your own](/guide/getting-started#make-your-own).
 
 ## Draw your own
 
@@ -25,7 +25,7 @@ Add a **doodle** block to a scene, then press **Open drawing board**.
 
 Everything saves as you go, like any other edit. **Undo** on the board steps back through your drawing.
 
-You can still edit the strokes directly, under **Edit as JSON**, or have an [agent](./agents) write them. The [block reference](../reference/blocks#doodle) lists every option.
+You can still edit the strokes directly, under **Edit as JSON**, or have an [agent](/guide/agents) write them. The [block reference](/reference/blocks#doodle) lists every option.
 
 ## Vertical videos
 
@@ -53,11 +53,11 @@ For full control, give the block a `tall` drawing, which replaces the wide one i
 
 On the drawing board, switch to **Tall (9:16)** to draw it. **Start from the wide drawing** gives you a scaled copy to rearrange. Every format shares one timeline, so keep both drawings about the same length: the slower one sets it. In 9:16, captions sit higher and larger, clear of the buttons those apps put over the bottom of the video.
 
-`kick formercial check` lists labels too small to read in each format, and `render` lists them before it starts. See [Command line](./command-line#check).
+`kick formercial check` lists labels too small to read in each format, and `render` lists them before it starts. See [Command line](/guide/command-line#check).
 
 ## Tips
 
 - **One idea per scene.** It's easy to cut or reorder scenes that each make one point.
 - **Time it to the voice.** Generate the voice first, then set `at` on a stroke so it appears as the word is spoken.
 - **Keep the same artwork moving.** The template's scenes use short `seconds` to redraw the last scene's picture quickly, then draw only what's new.
-- **Planning a lesson?** [Making teaching videos](./teaching-videos) covers how to structure one so that it sticks.
+- **Planning a lesson?** [Making teaching videos](/guide/teaching-videos) covers how to structure one so that it sticks.

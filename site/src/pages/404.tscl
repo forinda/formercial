@@ -1,0 +1,11 @@
+{{-- Unknown addresses. Built ahead, so GitHub Pages serves it as 404.html. --}}
+@import docsTheme from '@clarusjs/theme-docs/layout.tscl'
+<script lang="ts">
+  import { config } from '../theme.config.ts'
+</script>
+
+<docs-theme [config]="config" title="Page not found" path="/404" description="No page at this address.">
+  <h1>Page not found</h1>
+  <p>No page at this address. It may have moved.</p>
+  <p><a href="/formercial/">Start at the home page</a>, or try the <a href="/formercial/guide/getting-started">guide</a>.</p>
+</docs-theme>

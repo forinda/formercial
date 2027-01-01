@@ -21,7 +21,7 @@ Stopping or restarting the server stops any render in progress and fails the one
 pnpm kick formercial render my-product --format all
 ```
 
-See [Command line](./command-line) for every option.
+See [Command line](/guide/command-line) for every option.
 
 ## What happens
 
@@ -30,7 +30,7 @@ See [Command line](./command-line) for every option.
 3. Headless Chromium opens the render page at the format's size and steps through every frame, taking a screenshot of each.
 4. ffmpeg encodes the frames, places each voice clip at its scene's start, and mixes in the music.
 
-Rendering takes roughly 2–3 times the length of the spot at 30 fps. Use `--fps 24` or `--seconds 10` for quick checks. Chromium and ffmpeg run at low priority, so other work on the machine goes first. With an NVIDIA GPU, the `chromium-nvenc` [driver](../reference/drivers) uses about half the CPU.
+Rendering takes roughly 2–3 times the length of the spot at 30 fps. Use `--fps 24` or `--seconds 10` for quick checks. Chromium and ffmpeg run at low priority, so other work on the machine goes first. With an NVIDIA GPU, the `chromium-nvenc` [driver](/reference/drivers) uses about half the CPU.
 
 ## Output
 
@@ -78,4 +78,4 @@ What is put on screen is always your script, never what the recogniser heard —
 ```
 - **Subtitles without burned-in captions:** with captions off, the `.srt` sits beside the MP4, so players do load it. Each cue runs while its line is spoken.
 
-Git ignores renders, and everything else in the default `projects/` folder except the example project. To keep your commercials in version control, point [`FORMERCIAL_PROJECTS`](../reference/configuration) at a folder in your own repository.
+Git ignores renders, and everything else in the default `projects/` folder except the example project. To keep your commercials in version control, point [`FORMERCIAL_PROJECTS`](/reference/configuration) at a folder in your own repository.

@@ -19,7 +19,7 @@ pnpm kick formercial rollback my-product 12
 pnpm kick formercial name my-product 12 v1
 ```
 
-Agents have the `list_history` and `restore_revision` [tools](./agents).
+Agents have the `list_history` and `restore_revision` [tools](/guide/agents).
 
 ## How it behaves
 
@@ -31,7 +31,7 @@ Agents have the `list_history` and `restore_revision` [tools](./agents).
 
 Only `project.json` is tracked. Voice clips, recordings, media and renders aren't. A generated voice line is made again from its text if it's needed, but a recording you replaced is gone.
 
-After a restore, custom scene code that differs from what you trusted needs [trusting](./custom-scenes#trust) again.
+After a restore, custom scene code that differs from what you trusted needs [trusting](/guide/custom-scenes#trust) again.
 
 History is local and isn't part of the project, so it doesn't travel with a copied project folder or a `git push`.
 

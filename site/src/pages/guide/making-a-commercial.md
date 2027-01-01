@@ -11,7 +11,7 @@ A commercial is a list of scenes. Each scene has a picture, a caption and a spok
   - **Voice:** the spoken line, generating it, and recording it.
   - **Project:** name, formats, colors, fonts, captions, logo, music.
   - **Render:** render drivers, renders in progress, and finished videos.
-  - **History:** every change so far. See [History](./history).
+  - **History:** every change so far. See [History](/guide/history).
 
 Drag the lines between the panes to resize them, or hide the panel and the timeline with the buttons above the picture. The sun and moon button in the top bar switches between system, light and dark themes. The theme is only for the app: it doesn't change your video.
 
@@ -53,7 +53,7 @@ Blocks stack from top to bottom. Each has an **Appears at** time in seconds into
 | chips | A row of pills, with an optional label |
 | end | The closing card: wordmark, tagline, command and address |
 
-The [Blocks reference](../reference/blocks) lists every field.
+The [Blocks reference](/reference/blocks) lists every field.
 
 A scene with more than fits is zoomed down to fit, never below 55%. If a scene looks small, split it in two.
 
@@ -72,9 +72,9 @@ Under **Project**:
 
 ## Next
 
-- [Voice](./voice): generate or record each line.
-- [Custom scenes](./custom-scenes): when blocks aren't enough.
-- [Rendering](./rendering): getting the MP4s out.
+- [Voice](/guide/voice): generate or record each line.
+- [Custom scenes](/guide/custom-scenes): when blocks aren't enough.
+- [Rendering](/guide/rendering): getting the MP4s out.
 
 ## Transitions
 

@@ -189,9 +189,9 @@ Every scene has:
 | `only` | array of formats | every format | The formats this scene appears in, like `["16:9"]`. Elsewhere it takes no time and is given no voice. |
 | `sounds` | array | `[]` | Sounds laid over this scene: `{ file, at, volume }`. `at` is measured from the scene's own start, so re-timing a scene keeps its sounds attached. `file` is an audio file under `media/`, like `media/whoosh.mp3`; `volume` is 1 for the file as it is, and `pan` moves it across the stereo picture, -1 hard left to 1 hard right. `from` names an actor in the scene's 3D stage and places the sound where that actor is on screen at the moment it plays, measured along the camera's own right and clipped at the edges of the frame — so a hit follows a move instead of being kept in step with it by hand. A name nobody used, or a scene with no 3D block, leaves `pan` as written. A file used several times is read once. |
 
-A `blocks` scene adds `blocks`: an array of [blocks](./blocks).
+A `blocks` scene adds `blocks`: an array of [blocks](/reference/blocks).
 
-A `custom` scene adds `html`, `css` (both default `""`) and `script`, which must export `draw(t, ctx)`. See [Custom scenes](../guide/custom-scenes).
+A `custom` scene adds `html`, `css` (both default `""`) and `script`, which must export `draw(t, ctx)`. See [Custom scenes](/guide/custom-scenes).
 
 ## Scene length
 

@@ -5,7 +5,7 @@ How a render runs, where a generated voice comes from, and how a recording's wor
 - `chromium-ffmpeg`: headless Chromium draws the frames, and ffmpeg encodes them with x264.
 - `chromium-nvenc`: the same, with an NVIDIA GPU drawing the frames and encoding them.
 - `edge-tts`: Microsoft's neural voices.
-- `faster-whisper`: word times for a recording, if it is installed. See [Rendering](../guide/rendering#an-aligner-for-exact-word-times).
+- `faster-whisper`: word times for a recording, if it is installed. See [Rendering](/guide/rendering#an-aligner-for-exact-word-times).
 
 Add your own in `src/formercial.config.ts`.
 

@@ -16,7 +16,7 @@ A clip is made again only when its spoken line, the voice or the rate changes. G
 
 ### Choosing a voice
 
-Set the voice name under **Project → Voice**, or `voice.tts` in [`project.json`](../reference/project-json). The default is `en-US-AvaNeural`. List the others with:
+Set the voice name under **Project → Voice**, or `voice.tts` in [`project.json`](/reference/project-json). The default is `en-US-AvaNeural`. List the others with:
 
 ```bash
 edge-tts --list-voices
@@ -54,6 +54,6 @@ Record in a quiet room, close to the microphone, and leave half a second of sile
 A microphone reports no word times, so a recording cannot say when each word was spoken the way a generated voice can. Two things fill that in, and neither needs anything from you:
 
 - **Where the speech is.** The same silence measurement that trims the ends also finds every pause in the middle, and the words are spread across the speech rather than across the whole clip. Nothing is lit while nobody is speaking. Within a run of speech the timing is still proportional to each word's length, so it is close rather than exact.
-- **An aligner**, if one is installed: word times measured from the audio itself. Optional, and set up in [Rendering](./rendering#an-aligner-for-exact-word-times).
+- **An aligner**, if one is installed: word times measured from the audio itself. Optional, and set up in [Rendering](/guide/rendering#an-aligner-for-exact-word-times).
 
 Either way the caption shows your script, never what a recogniser thought it heard.
