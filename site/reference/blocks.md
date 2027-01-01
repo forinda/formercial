@@ -53,8 +53,32 @@ Code that types itself in a VS Code style window, with line numbers, the current
 | `lang`   | `"py"`       | `"ts"`, `"js"`, `"py"`, `"c"`, `"java"`, `"sql"`, `"json"` or `"plain"`, for highlighting. |
 | `rows`   | `14`         | Lines in view, `3` to `60`.                                                      |
 | `cps`    | `34`         | Characters typed per second.                                                     |
+| `files`  | `[]`         | Up to five more files, `{ "name", "source" }`, shown beside this one, already written. |
+| `split`  | `true`       | Put them side by side when the frame is wide enough. `false` keeps one pane.     |
 
 The text shrinks to fit the longest line. Ligatures are off, so `>=` reads as written.
+
+### Two files at once
+
+A file explained against another one — a caller and the function it calls, a
+test and the code under test — reads better beside it than behind a tab. Give
+the other files in `files` and they are drawn in their own panes, dimmed, with
+the typed file first:
+
+```json
+{
+  "type": "editor",
+  "file": "main.c",
+  "source": "int main(void) {\n  return add(2, 3);\n}",
+  "files": [{ "name": "add.c", "source": "int add(int a, int b) {\n  return a + b;\n}" }]
+}
+```
+
+Panes need room: two or three files in a 16:9 frame are drawn side by side, and
+anything else — a 9:16 or 1:1 frame, a fourth file, `split: false` — shows the
+typed file on its own, the way it always was. The same `files` and `split`
+work on a `run` block, where the pane whose file is running keeps the current
+line and the others are dimmed.
 
 ## array
 
@@ -155,6 +179,7 @@ Code running a line at a time, with the call stack, what it prints and any named
 | `source` | required                | The code, shown whole from the start                                             |
 | `file`   | `"untitled"`            | The name on the tab                                                              |
 | `files`  | `[]`                    | Up to five more tabs, `{ "name", "source" }`, after the first. Steps switch with `file` |
+| `split`  | `true`                  | Side by side rather than tabs when there is room; see [Two files at once](#two-files-at-once) |
 | `lang`   | `"c"`                   | `ts`, `js`, `py`, `c`, `java`, `sql`, `json` or `plain`, for highlighting        |
 | `rows`   | `14`                    | Lines in view; the current line is scrolled into view                            |
 | `panels` | `["stack", "output"]`   | What shows beside the code                                                       |

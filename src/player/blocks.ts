@@ -402,6 +402,21 @@ const LANG_NAMES = {
 }
 
 /** What an editor shows at a time: a pure function of it, so any frame can be drawn first. */
+/**
+ * Whether the files go side by side or behind a tab strip.
+ *
+ * Showing one file at a time is asking the viewer to hold the other one in
+ * their head; beside each other they can look. But only a 16:9 frame is wide
+ * enough: a square one cuts each column to about five hundred pixels, which
+ * is a line of code shrunk past reading, and four panes is a wall of text in
+ * any frame. Both fall back to the single pane, the way the cards layout
+ * already collapses to one column.
+ */
+export const PANES = 3
+export function sideBySide(split: boolean, format: Format, files: number): boolean {
+  return split && files > 1 && files <= PANES && format === '16:9'
+}
+
 export function editorView(source: string, rows: number, cps: number, since: number) {
   const typed = Math.max(0, Math.min(source.length, Math.floor(since * cps)))
   const starts = [0]
@@ -961,13 +976,25 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
 .ed-thumb[hidden] { display: none }
 .ed-status { display: flex; justify-content: space-between; background: #007acc; color: #fff; font-size: .7em; padding: .3em 1em }
 .editor .k { color: #569cd6 } .editor .s { color: #ce9178 } .editor .c { color: #6a9955; font-style: normal } .editor .n { color: #b5cea8 } .editor .f { color: #dcdcaa }
+.ed-panes { display: grid; gap: calc(1.2 * var(--u)) }
+.ed-panes > .ed-side { display: grid; grid-auto-rows: min-content }
+.ed-side .ed-tab { background: #2d2d2d; color: #c8c8c8; border-top-color: transparent }
+.ed-side.off { opacity: .72 }
+.ed-side.off .ed-view { filter: saturate(.7) }
 `,
     needs: typing,
-    mount(root, b) {
+    mount(root, b, ctx) {
       const at = b.at ?? 0
       const cps = b.cps ?? DEFAULT_CPS
+      const fits: (() => void)[] = []
       const box = el('div', 'editor')
       const tabs = el('div', 'ed-tabs')
+      // The file being typed is always the first; the others are context.
+      const names = [b.file, ...b.files.map((f) => f.name)]
+      const panes = sideBySide(b.split, ctx.format, names.length)
+      // Only the typed file gets a tab when there is no room to show the
+      // others: an editor block never switches tabs, so a tab that cannot be
+      // opened is a promise the scene does not keep.
       tabs.append(el('span', 'ed-tab', esc(b.file)))
       const view = el('div', 'ed-view')
       view.style.height = `calc(${b.rows} * var(--ed-line))`
@@ -985,7 +1012,53 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
       const status = el('div', 'ed-status')
       status.append(position, el('span', '', `Spaces: 4 &nbsp; UTF-8 &nbsp; ${LANG_NAMES[b.lang]}`))
       box.append(tabs, view, status)
-      root.append(box)
+      if (panes) {
+        // Side by side, the typed file first and the rest beside it, already
+        // written: they are what the typed one is being explained against.
+        // Each keeps its own name on it, because a column of code with no name
+        // over it is a column of code nobody can place.
+        const grid = el('div', 'ed-panes')
+        grid.style.gridTemplateColumns = `repeat(${names.length}, minmax(0, 1fr))`
+        tabs.remove()
+        const mine = el('div', 'ed-side')
+        mine.append(el('div', 'ed-tabs', `<span class="ed-tab">${esc(b.file)}</span>`))
+        mine.append(box)
+        grid.append(mine)
+        for (const file of b.files) {
+          const side = el('div', 'ed-side off')
+          side.append(el('div', 'ed-tabs', `<span class="ed-tab">${esc(file.name)}</span>`))
+          const pane = el('div', 'editor')
+          const paneView = el('div', 'ed-view')
+          paneView.style.height = `calc(${b.rows} * var(--ed-line))`
+          const paneScroller = el('div', 'ed-scroller')
+          const lines = file.source.split('\n').length
+          const paneGutter = el(
+            'pre',
+            'ed-gutter',
+            Array.from({ length: lines }, (_, i) => i + 1).join('\n'),
+          )
+          paneGutter.style.minWidth = `${String(lines).length + 1}ch`
+          const paneCode = el('pre', 'ed-code')
+          paneCode.innerHTML = highlight(b.lang, file.source)
+          paneScroller.append(paneGutter, paneCode)
+          paneView.append(paneScroller)
+          // The same status bar as the typed pane, so the two columns are the
+          // same height: a short file beside a long one should sit level with
+          // it, not float half an inch higher.
+          const paneStatus = el('div', 'ed-status')
+          paneStatus.append(
+            el('span', '', ''),
+            el('span', '', `UTF-8 &nbsp; ${LANG_NAMES[b.lang]}`),
+          )
+          pane.append(paneView, paneStatus)
+          side.append(pane)
+          grid.append(side)
+          // Fitted on its own, since a short file beside a long one should not
+          // be shrunk to the long one's size.
+          fits.push(fitOnce(paneView, pane))
+        }
+        root.append(grid)
+      } else root.append(box)
 
       const total = b.source.split('\n').length
       const numbers = (n: number) => Array.from({ length: n }, (_, i) => i + 1).join('\n')
@@ -998,6 +1071,7 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
         if (!fit.done) {
           typed.innerHTML = highlight(b.lang, b.source)
           fit()
+          for (const paneFit of fits) paneFit()
           shown = -1
         }
         const v = editorView(b.source, b.rows, cps, local - at)
@@ -1096,45 +1170,73 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
 .run-ring { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none }
 .run-ring path { fill: none; stroke: #f2a33a; stroke-width: calc(.18 * var(--u)); stroke-linecap: round }
 .run-out { font-size: calc(1.8 * var(--u)) }
+.run-code.ed-panes { display: grid; gap: calc(1.2 * var(--u)); background: none; box-shadow: none }
+.run-code.ed-panes > .ed-side { min-width: 0 }
 `,
     needs: (b) => Math.max(b.at ?? 0, ...stepTimes(b).map((t) => t.end)),
     mount(root, b, ctx) {
       const box = el('div', 'run')
-      const code = el('div', 'editor run-code')
-      code.dataset.part = 'code'
       const files = runTabs(b)
-      const tabs = el('div', 'ed-tabs')
-      const tabEls = files.map((f) => el('span', 'ed-tab', esc(f.name)))
-      tabs.append(...tabEls)
-      const view = el('div', 'ed-view')
-      view.style.height = `calc(${b.rows} * var(--ed-line))`
-      const scroller = el('div', 'ed-scroller')
-      const current = el('div', 'ed-current')
-      const gutter = el('pre', 'ed-gutter')
-      const text = el('pre', 'ed-code')
-      const drawRing = codeRing(text)
-      // Shows a tab's code; the ring goes back in after the code is replaced.
-      const showTab = (source: string) => {
-        const lines = source.split('\n').length
-        gutter.textContent = Array.from({ length: lines }, (_, i) => i + 1).join('\n')
-        gutter.style.minWidth = `${String(lines).length + 1}ch`
-        text.innerHTML = highlight(b.lang, source)
-        drawRing.attach()
-      }
-      // Fitted once to the longest line of any tab, so switching never changes the size.
+      const panes = sideBySide(b.split, ctx.format, files.length)
+      const code = el('div', panes ? 'run-code ed-panes' : 'editor run-code')
+      code.dataset.part = 'code'
+      if (panes) code.style.gridTemplateColumns = `repeat(${files.length}, minmax(0, 1fr))`
+
+      // Fitted to the longest line of any tab, so switching tabs never changes
+      // the size of the text. In split view each pane is fitted to the same
+      // line for the same reason: two columns of code set at different sizes
+      // read as two different things.
       const widest = files.reduce((w, f) =>
         Math.max(...f.source.split('\n').map((l) => l.length)) >
         Math.max(...w.source.split('\n').map((l) => l.length))
           ? f
           : w,
       )
-      showTab(widest.source)
-      scroller.append(current, gutter, text)
-      view.append(scroller)
-      const position = el('span', '')
-      const status = el('div', 'ed-status')
-      status.append(position, el('span', '', `UTF-8 &nbsp; ${LANG_NAMES[b.lang]}`))
-      code.append(tabs, view, status)
+
+      /** One column of code: its own gutter, its own line, its own ring. */
+      const pane = (file: { name: string; source: string }, named: boolean) => {
+        const shell = el('div', named ? 'ed-side editor' : 'editor')
+        const tabs = el('div', 'ed-tabs')
+        const tabEls = named
+          ? [el('span', 'ed-tab', esc(file.name))]
+          : files.map((f) => el('span', 'ed-tab', esc(f.name)))
+        tabs.append(...tabEls)
+        const view = el('div', 'ed-view')
+        view.style.height = `calc(${b.rows} * var(--ed-line))`
+        const scroller = el('div', 'ed-scroller')
+        const current = el('div', 'ed-current')
+        const gutter = el('pre', 'ed-gutter')
+        const text = el('pre', 'ed-code')
+        const drawRing = codeRing(text)
+        const show = (source: string) => {
+          const lines = source.split('\n').length
+          gutter.textContent = Array.from({ length: lines }, (_, i) => i + 1).join('\n')
+          gutter.style.minWidth = `${String(lines).length + 1}ch`
+          text.innerHTML = highlight(b.lang, source)
+          drawRing.attach()
+        }
+        show(widest.source)
+        scroller.append(current, gutter, text)
+        view.append(scroller)
+        const position = el('span', '')
+        const status = el('div', 'ed-status')
+        status.append(position, el('span', '', `UTF-8 &nbsp; ${LANG_NAMES[b.lang]}`))
+        shell.append(tabs, view, status)
+        return {
+          shell,
+          tabEls,
+          view,
+          scroller,
+          current,
+          position,
+          show,
+          drawRing,
+          fit: fitOnce(view, shell),
+        }
+      }
+
+      const columns = panes ? files.map((f) => pane(f, true)) : [pane(files[0]!, false)]
+      code.append(...columns.map((c) => c.shell))
       const note = el('div', 'arr-note run-note')
       const left = el('div', 'run-main')
       left.append(code, note)
@@ -1175,7 +1277,6 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
       box.append(left, side)
       root.append(box)
 
-      const fit = fitOnce(view, code)
       let shownTab = -1
       const shown: Record<string, string> = {}
       const put = (key: string, target: Element, html: string) => {
@@ -1185,31 +1286,47 @@ const BUILT_IN: { [T in Block['type']]: BlockDef<Of<T>> } = {
       }
       const fade = (o: number) => (o < 1 ? ` style="opacity:${o}"` : '')
       return (local) => {
-        if (!fit.done) {
-          showTab(widest.source)
-          drawRing(null)
-          fit()
+        if (!columns[0]!.fit.done) {
+          for (const c of columns) {
+            // Sized on the widest file, then filled with its own: every pane
+            // is set at the same size whatever it holds.
+            c.show(widest.source)
+            c.drawRing(null)
+            c.fit()
+          }
+          if (panes) columns.forEach((c, i) => c.show(files[i]!.source))
           shownTab = -1
         }
         moveValues?.(local)
         const v = runView(b, local)
         if (v.tab !== shownTab) {
-          showTab(files[v.tab].source)
-          tabEls.forEach((t, i) => t.classList.toggle('off', i !== v.tab))
+          // Side by side, every pane keeps its own file and only the mark of
+          // which one is running moves; behind a tab strip, the one pane shows
+          // whichever file is running.
+          if (panes) columns.forEach((c, i) => c.shell.classList.toggle('off', i !== v.tab))
+          else {
+            columns[0]!.show(files[v.tab]!.source)
+            columns[0]!.tabEls.forEach((t, i) => t.classList.toggle('off', i !== v.tab))
+          }
           shownTab = v.tab
         }
-        current.hidden = !v.line
-        current.style.top = `calc(${v.line - 1} * var(--ed-line))`
-        scroller.style.transform = `translateY(calc(${-v.scroll} * var(--ed-line)))`
-        position.textContent = v.line ? `Ln ${v.line}` : ''
-        const col = v.ring
-          ? (files[v.tab].source.split('\n')[v.ring.line - 1] ?? '').indexOf(v.ring.text)
-          : -1
-        drawRing(
-          v.ring && col >= 0
-            ? { line: v.ring.line, col, length: v.ring.text.length, p: v.ring.p }
-            : null,
-        )
+        columns.forEach((c, i) => {
+          const here = panes ? i === v.tab : true
+          const source = panes ? files[i]!.source : files[v.tab]!.source
+          c.current.hidden = !here || !v.line
+          c.current.style.top = `calc(${v.line - 1} * var(--ed-line))`
+          // Only the running file scrolls: a pane the viewer is reading for
+          // context should not move under them.
+          c.scroller.style.transform = `translateY(calc(${here ? -v.scroll : 0} * var(--ed-line)))`
+          c.position.textContent = here && v.line ? `Ln ${v.line}` : ''
+          const col =
+            here && v.ring ? (source.split('\n')[v.ring.line - 1] ?? '').indexOf(v.ring.text) : -1
+          c.drawRing(
+            here && v.ring && col >= 0
+              ? { line: v.ring.line, col, length: v.ring.text.length, p: v.ring.p }
+              : null,
+          )
+        })
         // Deep recursion: the top frames, and a count of the rest.
         const hidden = Math.max(0, v.frames.length - RUN_FRAMES)
         put(
