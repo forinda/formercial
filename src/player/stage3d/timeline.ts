@@ -1,5 +1,6 @@
 // What a 3D scene looks like at any moment, worked out from time alone. Nothing
 // here depends on what was drawn before, so frames can be drawn in any order.
+import { type BakedTable, sampleAt } from '@/core/physics/baked'
 import { clamp, EASES } from '../ease'
 import { Stage3dCameraSchema, type Block, type Project } from '@/core/project/project'
 
@@ -216,7 +217,7 @@ export function stage3dLength(
 
 /** A wrong name in a timeline does nothing silently otherwise, so say which one. */
 export function stageProblems(
-  b: Pick<Stage3d, 'actors' | 'timeline'> & { races?: Race[] },
+  b: Pick<Stage3d, 'actors' | 'timeline'> & { races?: Race[]; physics?: { bodies: string[] } },
 ): string[] {
   const ids = new Set<string>()
   const problems: string[] = []
@@ -239,6 +240,11 @@ export function stageProblems(
   for (const race of b.races ?? [])
     for (const r of race.runners)
       if (!ids.has(r.actor)) problems.push(`no actor called "${r.actor}"`)
+  // A body nobody placed is worse than silent: the bake would have nothing to
+  // simulate under that name, so the scene renders as if physics were off and
+  // the author is left looking for the solver.
+  for (const id of b.physics?.bodies ?? [])
+    if (!ids.has(id)) problems.push(`no actor called "${id}" to give to physics`)
   // An overlay watching nothing draws nothing, which looks like a scene that
   // forgot to include it rather than like a name spelled wrong.
   const WATCHERS = ['vector', 'trail', 'measure', 'angle', 'plot'] as const
@@ -304,6 +310,16 @@ export const cameraOf = (b: Pick<Stage3d, 'camera'>) =>
 export function stageAt(
   b: Pick<Stage3d, 'actors' | 'timeline' | 'camera'> & { races?: Race[] },
   t: number,
+  /**
+   * A simulation that was run once and written down (#133).
+   *
+   * A body it names is placed from the table instead of from the timeline,
+   * because the two would otherwise be arguing about the same actor — and the
+   * table is the one that knows where the pile ended up. Everything else in
+   * the scene is untouched, so a baked heap can sit in a scene whose camera
+   * and other actors are animated as usual.
+   */
+  baked?: BakedTable,
 ): StageState {
   const actions = ordered(withRaces(b))
   const actors = new Map<string, ActorState>()
@@ -407,6 +423,16 @@ export function stageAt(
         ...(last ? { from: { name: last.name, time: last.time + (t - since) } } : {}),
         blend: clamp((t - since) / CLIP_BLEND),
       }
+    }
+    // The bake has the last word for a body it knows. Its poses came from
+    // contact with everything else in the scene, so a timeline action moving
+    // the same actor would be describing a fall that did not happen.
+    const pose = baked && sampleAt(baked, actor.id, t)
+    if (pose) {
+      s.position = pose.position
+      s.rotate = pose.rotate
+      s.tilt = pose.tilt
+      s.roll = pose.roll
     }
     actors.set(actor.id, s)
   }

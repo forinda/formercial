@@ -124,6 +124,8 @@ export function createPlayer(
     width,
     height,
     fileUrl: opts.fileUrl ?? ((path) => path),
+    // Replaced per scene where blocks are mounted; this is only the shape.
+    scene: '',
     load(path, img) {
       loading.push(
         (img.decode?.() ?? Promise.resolve()).catch(() => {
@@ -194,7 +196,7 @@ export function createPlayer(
             ;('bleed' in def ? frame : body).append(wrap)
             const paint = (
               def.mount as (r: HTMLElement, b: typeof block, c: BlockCtx) => (l: number) => void
-            )(wrap, block, ctx)
+            )(wrap, block, { ...ctx, scene: scene.id })
             // A full-bleed block fills the scene, so it doesn't lift in like the
             // others; a block that reveals its own contents must not have them
             // revealed twice, once here and once by itself.

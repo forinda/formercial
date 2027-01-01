@@ -1,6 +1,7 @@
 // Draws a stage3d block with Three.js. This file loads on demand, because the
 // library is large and most projects never use 3D. Each frame comes from stageAt,
 // so any moment can be drawn in any order.
+import { type BakedTable, isBakedTable } from '@/core/physics/baked'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js'
@@ -613,6 +614,32 @@ forKind('logo', async (a, ctx) => {
   return buildLogo(file, a, surface(a))
 })
 
+/**
+ * The table `kick formercial bake` wrote for this scene.
+ *
+ * A scene that asks for physics and has no table is an error and not an empty
+ * stage: the bodies would sit wherever they were placed, in mid-air, which
+ * reads as the solver having done nothing rather than as never having been
+ * run.
+ */
+async function loadBake(ctx: BlockCtx, physics: { bodies: string[] }): Promise<BakedTable> {
+  const path = `bake/${ctx.scene}.json`
+  const said = (why: string) =>
+    new Error(
+      `this scene's physics have not been baked: ${path} ${why}. Run ` +
+        '`node scripts/bake-physics.mjs <project-dir>` and render again.',
+    )
+  const res = await fetch(ctx.fileUrl(path)).catch(() => undefined)
+  if (!res?.ok) throw said('could not be read')
+  const table: unknown = await res.json().catch(() => undefined)
+  if (!isBakedTable(table)) throw said('is not a table this build can read')
+  const missing = physics.bodies.filter((id) => !table.bodies[id])
+  // A body added to the scene after the last bake: the table is real, and has
+  // nothing to say about this one.
+  if (missing.length) throw said(`has no poses for ${missing.join(', ')}, so it is out of date`)
+  return table
+}
+
 function buildActor(a: Actor, ctx: BlockCtx): Built | Promise<Built> {
   const build = actorBuilder(a.kind)
   // The schema would have refused an unregistered kind, so this means a plugin
@@ -824,8 +851,13 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
   if (chain) ctx.onDestroy(() => chain.composer.dispose())
   let ratio = 0
 
+  // Read once, at mount, and never during a frame: the table is the whole
+  // reason a solver is not running here, and fetching it per frame would put
+  // the render back at the mercy of when a response arrived.
+  const baked = b.physics ? await loadBake(ctx, b.physics) : undefined
+
   return (seconds: number) => {
-    const state = stageAt(b, seconds)
+    const state = stageAt(b, seconds, baked)
     // One answer per moment asked for, shared by every overlay in this frame
     // and thrown away with it: a trail and the arrow on the same actor ask for
     // many of the same times, and a stage is not cheap to work out. Held for
@@ -834,7 +866,7 @@ export async function mountStage(canvas: HTMLCanvasElement, b: Stage3d, ctx: Blo
     const sample = (t: number) => {
       const had = seen.get(t)
       if (had) return had
-      const made = stageAt(b, t)
+      const made = stageAt(b, t, baked)
       seen.set(t, made)
       return made
     }

@@ -40,6 +40,7 @@
     "release": "node scripts/release.mjs",
     "release:dry": "node scripts/release.mjs --dry-run",
     "pack:check": "node scripts/pack-check.mjs",
+    "bake": "node scripts/bake-physics.mjs",
     "build:headless": "vite build --config vite.render.config.ts && vite build --config vite.headless.config.ts",
     "pack:headless": "pnpm build:headless && node scripts/pack-headless.mjs"
   },
@@ -84,6 +85,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
     "@forinda/kickjs-cli": "^8.20.1",
     "@forinda/kickjs-devtools": "^7.19.4",
     "@forinda/kickjs-devtools-kit": "7.3.1",

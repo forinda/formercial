@@ -16,6 +16,16 @@ export type BlockCtx = {
   width: number
   height: number
   fileUrl(path: string): string
+  /**
+   * The id of the scene this block is in.
+   *
+   * A block that reads something baked beside the project needs to name the
+   * file, and the scene is the only name it and the thing that wrote it can
+   * both be sure of: the list a block is mounted from has already had the
+   * blocks for other shapes filtered out, so its index here is not its index
+   * in the project.
+   */
+  scene: string
   /** Hold the first frame until this image is ready; a missing one fails the render. */
   load(path: string, img: HTMLImageElement): void
   /** Hold the first frame until this work is done; a failure fails the render, under `name`. */

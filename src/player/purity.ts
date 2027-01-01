@@ -56,6 +56,7 @@ function context(over: Partial<BlockCtx>, theme: Theme): BlockCtx {
     width: 1920,
     height: 1080,
     fileUrl: (p) => `/media/${p}`,
+    scene: 'purity',
     // Nothing is really loaded: a block that waits for a picture still has to
     // draw the same frame for the same `t` whether or not it arrived.
     load: () => {},

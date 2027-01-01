@@ -871,6 +871,47 @@ export const Stage3dRaceSchema = z.strictObject({
     .max(20),
 })
 export const Stage3dRacesSchema = z.array(Stage3dRaceSchema).max(20)
+
+/**
+ * Bodies that fall, collide and pile up, simulated once and written down.
+ *
+ * Reach for this only where contact is the point — a heap collapsing,
+ * dominoes, things tumbling into a bin. Almost nothing else needs it: flow
+ * down a pipe is a texture offset, a race is a tween, and a fall with no
+ * landing is a halved square of t. Each of those is closed form in `t`, costs
+ * nothing, and needs no bake.
+ *
+ * The solver never runs while a frame is drawn. `kick formercial bake` runs it
+ * once and writes a table of poses beside the project; the render reads that
+ * table, which is why a frame stays a pure function of its time even though a
+ * solver is iterative by nature.
+ */
+export const Stage3dPhysicsSchema = z.strictObject({
+  /**
+   * The actors that fall. Everything else in the scene is scenery the bodies
+   * land on, so a ground plane is the `world`'s floor and a bin is a box.
+   */
+  bodies: z.array(z.string()).min(1).max(120),
+  /**
+   * How long to simulate. The bake stops here and the last pose holds, so this
+   * wants to be long enough for the heap to settle: a second of stillness at
+   * the end costs one sample per body, and a bake that stops mid-collapse
+   * freezes it mid-air.
+   */
+  seconds: z.number().positive().max(30),
+  /** Downward acceleration. Earth unless the point is that it is not. */
+  gravity: z.number().default(-9.81),
+  /** How bouncy a body is, 0 for a sack of flour and 1 for a superball. */
+  bounce: z.number().min(0).max(1).default(0.1),
+  /** How much bodies grip each other; 0 slides like ice. */
+  friction: z.number().min(0).max(2).default(0.7),
+  /**
+   * Samples a second written to the table. The solver steps finer than this;
+   * this is how much of it is kept. 60 is smooth at any frame rate the app
+   * renders, and the poses are interpolated between samples anyway.
+   */
+  rate: z.number().int().min(10).max(240).default(60),
+})
 /**
  * Where a 3D scene's camera starts, or `"continue"` to begin where the previous
  * 3D scene's camera finished.
@@ -1329,6 +1370,7 @@ const BUILT_IN_BLOCKS = z.discriminatedUnion('type', [
     actors: Stage3dActorsSchema,
     timeline: Stage3dTimelineSchema.default([]),
     races: Stage3dRacesSchema.default([]),
+    physics: Stage3dPhysicsSchema.optional(),
   }),
 ])
 
