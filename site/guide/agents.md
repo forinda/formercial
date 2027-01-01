@@ -44,6 +44,7 @@ This runs the built app, building it first if there's no `dist/`. **Run `pnpm bu
 | Tool | What it does |
 |---|---|
 | `list_presets` | The commercials a project can start from |
+| `list_themes` | Named looks: eight colors and three fonts each; `create_project` takes one as `theme` |
 | `list_projects` | Every commercial in the workspace |
 | `project_schema` | The JSON Schema of `project.json`, so an agent can write a valid one |
 | `list_capabilities` | What this build can do: version, formats, block types, transitions, 3D actor kinds, presets and drivers |
@@ -69,7 +70,7 @@ This runs the built app, building it first if there's no `dist/`. **Run `pnpm bu
 A typical run:
 
 1. `list_capabilities` if you are working from a remembered feature list rather than what is in front of you. A build with extra plugins has block types and actor kinds that are in no documentation you read, and an older one is missing some you are sure of; both go wrong silently otherwise.
-2. `list_presets`, then `create_project` with one.
+2. `list_presets`, then `create_project` with one — and `list_themes` if the look matters, since picking a named one beats inventing eight colors.
 3. `get_project`, then change it. To touch one scene or one block, use the targeted edits rather than `update_project`: re-emitting every scene to change a caption is a fresh chance to corrupt an untouched one, and it loses to anyone else who saved meanwhile. `update_project` is still the right tool for writing a whole project from an outline. Either way send the `version` you read; if someone else changed it first the write is refused and returns the `current` version, so read again and redo the edit.
 
    `update_scene` and `update_block` are patches: only the fields you send change. Every edit checks the **whole** project before saving, so a scene that is valid on its own but names a transition this build does not have, or a stage overlay following an actor nobody placed, is refused and nothing is written.

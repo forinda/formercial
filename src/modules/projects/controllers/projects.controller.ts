@@ -51,13 +51,18 @@ export class ProjectsController {
     inputSchema: z.object({
       name: z.string().describe('Display name; the slug comes from it'),
       preset: z.string().optional().describe('A preset id from list_presets'),
+      theme: z
+        .string()
+        .optional()
+        .describe("A theme id from list_themes; default the preset's own"),
     }),
   })
   @Post('/')
   async create(ctx: RequestContext) {
     const preset = ctx.body?.preset ? String(ctx.body.preset) : undefined
+    const theme = ctx.body?.theme ? String(ctx.body.theme) : undefined
     return reply.created(
-      await this.createProject.execute({ name: String(ctx.body?.name ?? ''), preset }),
+      await this.createProject.execute({ name: String(ctx.body?.name ?? ''), preset, theme }),
     )
   }
 

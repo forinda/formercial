@@ -106,6 +106,7 @@ describe('mcp tools', () => {
       'list_history',
       'list_presets',
       'list_projects',
+      'list_themes',
       'list_transitions',
       'move_block',
       'move_scene',
@@ -415,6 +416,24 @@ describe('mcp tools', () => {
         check: expect.objectContaining({ ok: expect.any(Boolean) }),
       }),
     )
+  })
+
+  test('a project can be started in a named look', async () => {
+    const { call } = await boot()
+    const looks = await call('list_themes')
+    const paper = looks.json.find((t: { id: string }) => t.id === 'paper')
+    expect(paper.colors.bg).toBe('#fbf8ef')
+
+    const made = await call('create_project', { name: 'In Paper', theme: 'paper' })
+    const read = await call('get_project', { slug: made.json.slug })
+    expect(read.json.project.theme.colors.bg).toBe('#fbf8ef')
+  })
+
+  test('a look nobody has is refused with the ones there are', async () => {
+    const { call } = await boot()
+    const refused = await call('create_project', { name: 'Mauve', theme: 'mauve' })
+    expect(refused.isError).toBe(true)
+    expect(refused.text).toContain('paper')
   })
 
   test('every tool describes its arguments', async () => {
