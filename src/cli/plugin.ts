@@ -150,6 +150,11 @@ export function formercialCliPlugin(config: FormercialConfig): KickCliPlugin {
         .action(() => cmd.drivers())
 
       group
+        .command('doctor')
+        .description('Check what a render needs here: ffmpeg, ffprobe, Chromium, edge-tts')
+        .action(async () => void (await cmd.doctor()))
+
+      group
         .command('history <project>')
         .description('List the steps a project has been through')
         .action(async (arg: string) => {

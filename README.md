@@ -21,16 +21,29 @@ Make short product commercials on your own machine. Put scenes together in an ed
 
 It's early (0.x): `project.json` may still change between releases, and each change will say how to update existing projects.
 
+## Two ways in
+
+**npm gives you the renderer.** A project folder in, MP4 out, no editor and no database:
+
+```bash
+npx formercial render ./my-project --format 9:16
+npx formercial doctor          # what's missing on this machine, and how to get it
+```
+
+**Clone the repository for everything else** — the editor, project history, the agent tools over MCP, the fun and document tools, and the docs site.
+
+Either way, four things have to be on the machine and none of them is an npm package: **ffmpeg**, **ffprobe**, **Chromium** (`npx playwright install chromium-headless-shell`, or set `CHROME`) and, for generated voice, **[edge-tts](https://github.com/rany2/edge-tts)** (`pipx install edge-tts`), which sends spoken lines to Microsoft's speech service. Without edge-tts a project still renders with the clips it already has, and in the editor you can record your own voice. `formercial doctor` names whichever is missing.
+
 ## Quick start
 
-You need Node 22+, pnpm, ffmpeg, and a Chromium (`npx playwright install chromium-headless-shell`). For generated voice, also install [edge-tts](https://github.com/rany2/edge-tts) (`pipx install edge-tts`); it sends spoken lines to Microsoft's speech service. Without it you can record your own voice in the editor.
+Node 22+ and pnpm, plus the four above.
 
 ```bash
 git clone https://github.com/forinda/formercial.git
 cd formercial
 pnpm install
 pnpm dev                                   # the editor, at the address it prints
-pnpm kick formercial drivers               # what can render here
+pnpm kick formercial doctor                # what can render here, and what's missing
 pnpm kick formercial render kickjs-db      # render the example
 pnpm kick formercial new "Learn TypeScript" --preset typescript-types   # or javascript-const-let, python-objects
 ```

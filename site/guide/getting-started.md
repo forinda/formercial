@@ -2,6 +2,21 @@
 
 Formercial runs on your own machine: a small web app for editing, and a command line for scripting and rendering. There are no accounts and no cloud services to set up.
 
+## Two ways in
+
+**npm gives you the renderer.** A project folder in, an MP4 out — no editor, no database, two dependencies:
+
+```bash
+npx formercial render ./my-project --format 9:16
+npx formercial doctor          # what's missing on this machine
+```
+
+That is the whole published package: `render`, `voice`, `new`, `check`, `drivers` and `doctor`.
+
+**Clone the repository for everything else** — the editor, project history and rollback, the agent tools over MCP, the fun and document tools, and these docs. Everything below is the cloned version.
+
+Either way, the tools in the next table have to be on the machine, and none of them is an npm package.
+
 ## What you need
 
 | Tool | Why | Install |
@@ -25,14 +40,20 @@ pnpm dev
 Open the address it prints (`http://localhost:3000` by default). Then check what can render on this machine:
 
 ```bash
-pnpm kick formercial drivers
+pnpm kick formercial doctor
 ```
 
 ```
-chromium-ffmpeg      ready
+Render drivers
+  chromium-ffmpeg      ready
+  chromium-nvenc       ready
+Voices
+  edge-tts             ready
+
+Everything a render needs is here.
 ```
 
-If something's missing, the line says what to install.
+If something's missing, the line says what to install. `drivers` prints the render drivers alone.
 
 ## Open the example
 
