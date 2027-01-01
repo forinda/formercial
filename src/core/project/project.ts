@@ -1556,7 +1556,29 @@ export function actorCost(a: z.output<typeof BUILT_IN_ACTORS>) {
   if (a.kind === 'person') return 10_000
   if (a.kind === 'building') return 5_000 + (a.label ? LABEL_COST : 0)
   if (a.kind === 'car') return 5_000
-  return 2_000
+  // A registered kind charges what it declared. Without this every plugin
+  // actor paid the default whatever it built, so the budget that is supposed
+  // to stop a stage nobody can draw stopped nothing for exactly the actors
+  // nobody has seen.
+  const declared = ACTOR_COSTS.get((a as { kind: string }).kind)
+  return declared ? declared(a) : DEFAULT_ACTOR_COST
+}
+
+/** What an actor kind charges: a number, or a function of the actor. */
+export type ActorCost = number | ((actor: { kind: string }) => number)
+/** What a kind that declares nothing is charged. */
+export const DEFAULT_ACTOR_COST = 2_000
+const ACTOR_COSTS = new Map<string, (actor: { kind: string }) => number>()
+
+/**
+ * What a registered kind charges against the stage budget.
+ *
+ * Declared beside its schema and its builder, like everything else about a
+ * kind, and read by `actorCost` above. A kind that declares nothing pays the
+ * default, which is what every registered kind paid before.
+ */
+export function registerActorCost(kind: string, cost: ActorCost) {
+  ACTOR_COSTS.set(kind, typeof cost === 'number' ? () => cost : cost)
 }
 
 /**

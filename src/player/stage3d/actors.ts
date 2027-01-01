@@ -8,7 +8,7 @@
 import type * as THREE from 'three'
 import type { z } from 'zod'
 import { checkPluginId } from '@/core/plugin-id'
-import { registerActorSchema } from '@/core/project/project'
+import { registerActorCost, registerActorSchema, type ActorCost } from '@/core/project/project'
 import type { BlockCtx } from '../blocks'
 import type { ActorState, Stage3d, StageState } from './timeline'
 
@@ -70,9 +70,20 @@ export function defineActor<S extends z.ZodObject>(spec: {
   kind: string
   schema: S
   build: ActorBuild
+  /**
+   * What one of these charges against the stage budget, in rough vertices: a
+   * number, or a function of the actor when it depends on what it was given.
+   * Left out, it pays the default, which is what a built-in box costs.
+   *
+   * Declare it if the kind builds more than that. The budget exists to refuse
+   * a stage the browser cannot draw, and a kind that under-declares is the one
+   * case it would wave through.
+   */
+  cost?: ActorCost
 }) {
   checkPluginId('actor kind', spec.kind)
   registerActorSchema(spec.schema)
   registerActorBuilder(spec.kind, spec.build)
+  if (spec.cost !== undefined) registerActorCost(spec.kind, spec.cost)
   return spec
 }
