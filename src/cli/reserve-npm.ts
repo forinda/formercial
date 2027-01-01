@@ -12,7 +12,7 @@
 // After it runs: npmjs.com → the package → Settings → Trusted publisher →
 // GitHub Actions, repository forinda/formercial, workflow publish.yml,
 // environment npm. The NPM_TOKEN secret can go away once that is in place.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -63,15 +63,38 @@ export function placeholder(name: string, license: string) {
   }
 }
 
+/** What asking npm about a name produced. */
+export type Lookup = { status: number | null; stdout: string; stderr: string }
+
 /**
- * Whether the name is on npm, asked of the registry directly: no configured
- * dist-tag, mirror or `npm view` default changes the answer.
+ * Whether the name is on npm, asked through npm so the question carries the
+ * maintainer's credentials.
+ *
+ * An anonymous GET of the registry was the obvious way to do this and it is
+ * wrong: a private scoped package answers 404 to a request with no token, so a
+ * name that is taken reads as free. `npm publish` would not then refuse it —
+ * 0.0.0 is a version that package does not have — and the placeholder would
+ * land inside it and become its `latest`.
+ *
+ * Only two answers are accepted: npm found it, or npm said E404. Anything else
+ * — a network failure, a proxy, an expired token — is ambiguous, and ambiguous
+ * refuses rather than publishes.
  */
-export async function onNpm(name: string, get: typeof fetch = fetch): Promise<boolean> {
-  const res = await get(REGISTRY + name.replace('/', '%2F'))
-  if (res.status === 404) return false
-  if (!res.ok) throw new Error(`${REGISTRY}${name}: ${res.status} ${res.statusText}`)
-  return true
+export function onNpm(name: string, ask: (name: string) => Lookup = npmView): boolean {
+  const out = ask(name)
+  if (out.status === 0) return true
+  if (/\bE404\b/.test(out.stderr)) return false
+  throw new Error(
+    `npm could not say whether ${name} exists:\n${out.stderr.trim() || out.stdout.trim()}`,
+  )
+}
+
+function npmView(name: string): Lookup {
+  const out = spawnSync('npm', ['view', name, 'version', '--json', ...registryArgs(name)], {
+    encoding: 'utf8',
+  })
+  if (out.error) throw out.error
+  return { status: out.status, stdout: out.stdout ?? '', stderr: out.stderr ?? '' }
 }
 
 /** What `npm publish` is run with, so a test can read it without publishing. */
@@ -94,7 +117,8 @@ export async function reserveNpm(opts: {
   /** The repository root: where package.json and LICENSE are read from. */
   root: string
   log: (message: string) => void
-  get?: typeof fetch
+  /** How to ask npm whether the name exists. Defaults to `npm view`. */
+  ask?: (name: string) => Lookup
   publish?: (args: string[], cwd: string) => void
 }): Promise<void> {
   const repo = JSON.parse(readFileSync(join(opts.root, 'package.json'), 'utf8')) as {
@@ -109,8 +133,7 @@ export async function reserveNpm(opts: {
 
   // Never over a package that exists: a 0.0.0 placeholder would land on the
   // default tag and become a real package's newest version.
-  if (await onNpm(name!, opts.get))
-    throw new Error(`${name} is already on npm: nothing to reserve.`)
+  if (onNpm(name!, opts.ask)) throw new Error(`${name} is already on npm: nothing to reserve.`)
 
   const publish =
     opts.publish ??

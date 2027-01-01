@@ -48,9 +48,11 @@ pnpm exec kick formercial reserve-npm --dry-run   # what would be published
 pnpm exec kick formercial reserve-npm             # a 0.0.0 placeholder
 ```
 
-It refuses to publish over a package that already exists, asks the public
-registry directly whatever your npm config says, and takes the name and the
-licence from `package.json` rather than repeating them.
+It refuses to publish over a package that already exists, and asks npm itself
+rather than fetching the registry anonymously — a private scoped package
+answers 404 with no token, and a placeholder that slipped into one would become
+its `latest`. If npm cannot answer at all, it refuses rather than publishing.
+The name and the licence come from `package.json`, not from the command.
 
 Then, on npmjs.com: the package → **Settings** → **Trusted publisher** →
 GitHub Actions, repository `forinda/formercial`, workflow `publish.yml`,

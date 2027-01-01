@@ -11,8 +11,14 @@ import {
   reserveNpm,
 } from './reserve-npm'
 
-const free = async () => ({ status: 404, ok: false }) as Response
-const taken = async () => ({ status: 200, ok: true }) as Response
+// What `npm view <name> version --json` leaves behind in each case.
+const free = () => ({
+  status: 1,
+  stdout: '',
+  stderr: 'npm error code E404\nnpm error 404 Not Found',
+})
+const taken = () => ({ status: 0, stdout: '"1.2.3"\n', stderr: '' })
+const unreachable = () => ({ status: 1, stdout: '', stderr: 'npm error code ENOTFOUND' })
 
 /** A repository root with the two files the placeholder is built from. */
 // null, not undefined: a default parameter would put the licence back.
@@ -63,7 +69,7 @@ describe('reserving a name on npm', () => {
       dryRun: true,
       root: repo('formercial'),
       log: () => {},
-      get: free,
+      ask: free,
       publish: (_args, cwd) =>
         sent.push(
           JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')) as Record<string, unknown>,
@@ -76,21 +82,28 @@ describe('reserving a name on npm', () => {
         dryRun: true,
         root: repo('formercial', null),
         log: () => {},
-        get: free,
+        ask: free,
         publish: () => {},
       }),
     ).rejects.toThrow(/no license/)
   })
 
-  test('404 is free, 200 is taken, anything else is an error', async () => {
-    expect(await onNpm('formercial', free)).toBe(false)
-    expect(await onNpm('formercial', taken)).toBe(true)
-    await expect(
-      onNpm(
-        'formercial',
-        async () => ({ status: 500, ok: false, statusText: 'Server Error' }) as Response,
-      ),
-    ).rejects.toThrow(/500 Server Error/)
+  test('E404 is free, a version is taken, and anything unclear refuses', () => {
+    expect(onNpm('formercial', free)).toBe(false)
+    expect(onNpm('formercial', taken)).toBe(true)
+    // The point of the finding this replaced: an unreachable registry used to
+    // read as "free", which is the one wrong way to be wrong here.
+    expect(() => onNpm('formercial', unreachable)).toThrow(/could not say whether/)
+  })
+
+  test('asks npm, not the registry, so a private scoped package is seen', () => {
+    const asked: string[] = []
+    onNpm('@forinda/private-thing', (name) => (asked.push(name), taken()))
+    expect(asked).toEqual(['@forinda/private-thing'])
+    // registryArgs goes with the question too, so the answer is npm's own.
+    expect(registryArgs('@forinda/private-thing')).toContain(
+      '--@forinda:registry=https://registry.npmjs.org/',
+    )
   })
 
   test('publishes the name package.json carries, never over one that exists', async () => {
@@ -100,7 +113,7 @@ describe('reserving a name on npm', () => {
       dryRun: false,
       root: repo('formercial'),
       log: (m) => log.push(m),
-      get: free,
+      ask: free,
       publish: (args) => sent.push(args),
     })
     expect(sent).toEqual([publishArgs('formercial', false)])
@@ -111,7 +124,7 @@ describe('reserving a name on npm', () => {
         dryRun: false,
         root: repo('formercial'),
         log: () => {},
-        get: taken,
+        ask: taken,
         publish: () => {},
       }),
     ).rejects.toThrow(/already on npm/)
@@ -124,7 +137,7 @@ describe('reserving a name on npm', () => {
       dryRun: true,
       root: repo('formercial'),
       log: (m) => log.push(m),
-      get: free,
+      ask: free,
       publish: (args) => sent.push(args),
     })
     expect(sent[0]).toContain('--dry-run')
@@ -133,7 +146,7 @@ describe('reserving a name on npm', () => {
 
   test('a package.json with no name, and no name given, is refused', async () => {
     await expect(
-      reserveNpm({ dryRun: true, root: repo(), log: () => {}, get: free, publish: () => {} }),
+      reserveNpm({ dryRun: true, root: repo(), log: () => {}, ask: free, publish: () => {} }),
     ).rejects.toThrow(/no name/)
   })
 })
