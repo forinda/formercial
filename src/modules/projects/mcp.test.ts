@@ -101,6 +101,7 @@ describe('mcp tools', () => {
       'get_renders',
       'list_actor_kinds',
       'list_block_types',
+      'list_capabilities',
       'list_drivers',
       'list_history',
       'list_presets',
@@ -395,6 +396,25 @@ describe('mcp tools', () => {
     })
     expect(written.json.trusted).toBe(true)
     expect(written.json.code).toBeUndefined()
+  })
+
+  test('says what this build can do, not what some build could', async () => {
+    const { call } = await boot()
+    const said = await call('list_capabilities')
+    expect(said.json.version).toMatch(/^\d+\.\d+\.\d+/)
+    expect(said.json.formats).toContain('9:16')
+    expect(said.json.blocks).toContain('stage3d')
+    expect(said.json.transitions).toContain('fade')
+    expect(said.json.actors).toContain('plot')
+    expect(said.json.presets.length).toBeGreaterThan(0)
+    // A driver that is listed and cannot run here is not a capability, so
+    // each one says which it is.
+    expect(said.json.drivers[0]).toEqual(
+      expect.objectContaining({
+        name: expect.any(String),
+        check: expect.objectContaining({ ok: expect.any(Boolean) }),
+      }),
+    )
   })
 
   test('every tool describes its arguments', async () => {

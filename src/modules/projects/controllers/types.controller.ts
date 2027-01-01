@@ -4,7 +4,7 @@
 // variant, the whole actor union and every theme field at once: an agent that
 // wants to add one `code` block pays for all of it and then hunts for the
 // useful part. These are the same registries, read one entry at a time.
-import { Controller, Get, type RequestContext } from '@forinda/kickjs'
+import { Controller, Get, Inject, type RequestContext } from '@forinda/kickjs'
 import { McpTool } from '@forinda/kickjs-mcp'
 import { z } from 'zod'
 import {
@@ -16,12 +16,47 @@ import {
   transitionNames,
 } from '@/core/project/project'
 import { BLANK_BLOCKS } from '@/core/project/examples'
+import { FORMAT_NAMES } from '@/core/project/project'
+import { driverReport, type Registry } from '@/core/render/registry'
+import { presets } from '@/presets'
+import { REGISTRY } from '../tokens'
+import { version } from '../../../../package.json'
 
 const jsonSchema = (variant: z.ZodObject) =>
   z.toJSONSchema(variant, { io: 'input', unrepresentable: 'any' })
 
 @Controller()
 export class TypesController {
+  constructor(@Inject(REGISTRY) private readonly registry: Registry) {}
+
+  /**
+   * What this instance can actually do.
+   *
+   * Not what the version an agent was trained on could do: a build with extra
+   * plugins has block types and actor kinds that are not in any documentation
+   * the agent read, and an older one is missing some it is sure of. Both
+   * failures are silent without this.
+   */
+  @McpTool({
+    name: 'list_capabilities',
+    description:
+      'What this build of formercial can do: its version, the formats, every block type, transition, 3D actor kind and preset it knows, and the render drivers with whether each can run here. Read it before writing a project against remembered feature lists.',
+    annotations: { readOnlyHint: true },
+  })
+  @Get('/capabilities')
+  async capabilities() {
+    return {
+      version,
+      formats: FORMAT_NAMES,
+      blocks: blockTypeNames(),
+      transitions: transitionNames(),
+      actors: actorKindNames(),
+      presets: presets().map((p) => p.id),
+      // Each with whether it can run here, since a driver that is listed and
+      // missing its ffmpeg is not a capability.
+      drivers: await driverReport(this.registry),
+    }
+  }
   @McpTool({
     name: 'list_block_types',
     description:
