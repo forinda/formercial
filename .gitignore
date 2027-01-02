@@ -19,6 +19,8 @@ uploads/
 # Your commercials stay out of this repository; only the example is tracked.
 projects/*
 !projects/kickjs-db/
+# The intro film: its assets are the film, so they are tracked with it.
+!projects/formercial-intro/
 projects/*/renders/
 projects/*/thumbs/
 projects/*/voice/*.tts.mp3
