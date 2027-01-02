@@ -1,3 +1,6 @@
+---
+description: "Formercial's three places of configuration: environment variables, src/formercial.config.ts, and each project's project.json."
+---
 # Configuration
 
 Formercial is configured in three places:

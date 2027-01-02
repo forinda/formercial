@@ -1,3 +1,6 @@
+---
+description: "Every change to a project is kept on your machine, so you can go back after a mistake, even days later or after a restart."
+---
 # History
 
 Every change to a project is kept on your machine, so you can go back after a mistake, even days later or after a restart.

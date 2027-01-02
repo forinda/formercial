@@ -1,6 +1,15 @@
 ---
-title: Formercial
-description: Make short product commercials from programmable scenes, on your own machine.
+title: "Formercial"
+description: "Make short product commercials from programmable scenes, on your own machine."
+jsonLd:
+  "@context": https://schema.org
+  "@type": VideoObject
+  name: A 100-second introduction to Formercial
+  description: A 100-second tour of Formercial, made with Formercial itself.
+  thumbnailUrl: https://forinda.github.io/formercial/formercial-intro.jpg
+  contentUrl: https://forinda.github.io/formercial/formercial-intro.mp4
+  uploadDate: "2026-10-31"
+  duration: PT1M40S
 ---
 
 # Formercial

@@ -1,3 +1,6 @@
+---
+description: "A commercial is a list of scenes. Each has a picture, a caption and a spoken line, and lasts as long as it needs to."
+---
 # Making a commercial
 
 A commercial is a list of scenes. Each scene has a picture, a caption and a spoken line, and lasts as long as it needs to.

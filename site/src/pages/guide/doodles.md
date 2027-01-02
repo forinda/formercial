@@ -1,3 +1,6 @@
+---
+description: "A doodle is a drawing that draws itself, with a pen following each line. Start from the template, then change the drawings and the words."
+---
 # Doodle videos
 
 A doodle is a drawing that draws itself, with a pen following each line. It suits short lessons: start from the template, then change the drawings and words.
