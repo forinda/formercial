@@ -217,164 +217,185 @@ export const chromiumDriver = ({
     }
     inputs.push(...musicInputs)
 
-    const segments = segmentCount(frames, rate)
+    let segments = segmentCount(frames, rate)
     let done = 0
     const onFrame = () => {
       done++
       if (done % job.fps === 0) progress({ phase: 'frames', frame: done, frames })
     }
 
-    if (segments === 1) {
-      const encoder = startEncoder('ffmpeg', [
-        '-y',
-        '-loglevel',
-        'error',
-        ...inputs,
-        // The picture's own chain joins the audio graph rather than going
-        // through -vf, which would be a second filter path over the same
-        // output. swscale defaults to BT.601 and every player assumes BT.709
-        // at this size, so without out_color_matrix the colour is quietly
-        // wrong in every frame.
-        '-filter_complex',
-        `${graph.filter};[0:v]${shutter}scale=out_color_matrix=bt709:out_range=tv[vout]`,
-        '-map',
-        '[vout]',
-        '-map',
-        '[aout]',
-        ...video,
-        ...AUDIO_OUT,
-        '-t',
-        String(total),
-        ...FASTSTART,
-        out,
-      ])
-      // The frame loop checks the signal between frames, and nothing checked
-      // it after: the sound and the moov atom are written while end() is
-      // awaited, which on a long video is minutes of a shutdown just waiting.
-      const stopEncoder = () => encoder.kill()
-      signal?.addEventListener('abort', stopEncoder, { once: true })
-      try {
-        await drawRange({
-          chrome,
-          url: job.renderUrl,
-          width,
-          height,
-          fps: rate,
-          from: 0,
-          to: frames,
-          encoder,
-          signal,
-          onFrame,
-        })
-        progress({ phase: 'audio', frame: frames, frames })
-        await encoder.end()
-      } catch (err) {
-        encoder.kill()
-        throw err
-      } finally {
-        signal?.removeEventListener('abort', stopEncoder)
-      }
-    } else {
-      // Each segment is picture only and encoded identically, so the pieces
-      // share SPS/PPS and concat can copy them rather than encode again. -g
-      // and -sc_threshold pin the keyframes: without them a segment can open
-      // on a frame the next one does not expect.
-      // Every edge lands on a multiple of `sub`, so each segment holds whole
-      // shutter groups. A segment ending mid-group would shift the decimation
-      // phase of the next one and the seam would drift by a fraction of a frame.
-      const edges = Array.from(
-        { length: segments + 1 },
-        (_, i) => Math.round((i * frames) / segments / sub) * sub,
-      )
-      const parts = edges.slice(0, -1).map((_, i) => join(dir, `${name}.part${i}.mp4`))
-      const encoders = parts.map((part) =>
-        startEncoder('ffmpeg', [
+    // Each segment is a whole browser drawing the whole scene, so a heavy one
+    // is held in GPU memory once per segment. On a small card that runs out
+    // part way through: a GPU process dies, its page stops delivering frames,
+    // and ffmpeg sees its input close — which surfaces as "write EPIPE" rather
+    // than as anything about memory. Measured on a 4 GB card, where two
+    // segments of a five-character scene peaked at 3.6 GB and died.
+    //
+    // There is no portable way to ask how much the card has left, so the
+    // segment count cannot be right up front. Falling back to one segment
+    // costs the parallelism and finishes the render, which beats losing it.
+    const drawPicture = async () => {
+      if (segments === 1) {
+        const encoder = startEncoder('ffmpeg', [
           '-y',
           '-loglevel',
           'error',
-          '-protocol_whitelist',
-          'file,pipe,fd',
-          '-f',
-          'image2pipe',
-          '-framerate',
-          String(rate),
-          '-i',
-          '-',
-          '-vf',
-          `${shutter}scale=out_color_matrix=bt709:out_range=tv`,
-          ...video,
-          '-g',
-          String(job.fps),
-          '-sc_threshold',
-          '0',
-          part,
-        ]),
-      )
-      const stopAll = () => encoders.forEach((e) => e.kill())
-      signal?.addEventListener('abort', stopAll, { once: true })
-      try {
-        await Promise.all(
-          encoders.map(async (encoder, i) => {
-            await drawRange({
-              chrome,
-              url: job.renderUrl,
-              width,
-              height,
-              fps: rate,
-              from: edges[i]!,
-              to: edges[i + 1]!,
-              encoder,
-              signal,
-              onFrame,
-            })
-            await encoder.end()
-          }),
-        )
-      } catch (err) {
-        stopAll()
-        throw err
-      } finally {
-        signal?.removeEventListener('abort', stopAll)
-      }
-
-      // One mux: the pieces are concatenated by copying, and the sound goes
-      // under them in the same invocation.
-      progress({ phase: 'audio', frame: frames, frames })
-      const list = join(dir, `${name}.parts.txt`)
-      await writeFile(list, parts.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join('\n'))
-      await run(
-        'ffmpeg',
-        [
-          '-y',
-          '-loglevel',
-          'error',
-          '-protocol_whitelist',
-          'file,pipe,fd',
-          '-f',
-          'concat',
-          '-safe',
-          '0',
-          '-i',
-          list,
-          ...clips.flatMap((c) => ['-i', join(dir, c)]),
-          ...musicInputs,
+          ...inputs,
+          // The picture's own chain joins the audio graph rather than going
+          // through -vf, which would be a second filter path over the same
+          // output. swscale defaults to BT.601 and every player assumes BT.709
+          // at this size, so without out_color_matrix the colour is quietly
+          // wrong in every frame.
           '-filter_complex',
-          graph.filter,
+          `${graph.filter};[0:v]${shutter}scale=out_color_matrix=bt709:out_range=tv[vout]`,
           '-map',
-          '0:v',
+          '[vout]',
           '-map',
           '[aout]',
-          '-c:v',
-          'copy',
+          ...video,
           ...AUDIO_OUT,
           '-t',
           String(total),
           ...FASTSTART,
           out,
-        ],
-        signal,
-      )
-      await Promise.all([...parts, list].map((f) => rm(f, { force: true })))
+        ])
+        // The frame loop checks the signal between frames, and nothing checked
+        // it after: the sound and the moov atom are written while end() is
+        // awaited, which on a long video is minutes of a shutdown just waiting.
+        const stopEncoder = () => encoder.kill()
+        signal?.addEventListener('abort', stopEncoder, { once: true })
+        try {
+          await drawRange({
+            chrome,
+            url: job.renderUrl,
+            width,
+            height,
+            fps: rate,
+            from: 0,
+            to: frames,
+            encoder,
+            signal,
+            onFrame,
+          })
+          progress({ phase: 'audio', frame: frames, frames })
+          await encoder.end()
+        } catch (err) {
+          encoder.kill()
+          throw err
+        } finally {
+          signal?.removeEventListener('abort', stopEncoder)
+        }
+      } else {
+        // Each segment is picture only and encoded identically, so the pieces
+        // share SPS/PPS and concat can copy them rather than encode again. -g
+        // and -sc_threshold pin the keyframes: without them a segment can open
+        // on a frame the next one does not expect.
+        // Every edge lands on a multiple of `sub`, so each segment holds whole
+        // shutter groups. A segment ending mid-group would shift the decimation
+        // phase of the next one and the seam would drift by a fraction of a frame.
+        const edges = Array.from(
+          { length: segments + 1 },
+          (_, i) => Math.round((i * frames) / segments / sub) * sub,
+        )
+        const parts = edges.slice(0, -1).map((_, i) => join(dir, `${name}.part${i}.mp4`))
+        const encoders = parts.map((part) =>
+          startEncoder('ffmpeg', [
+            '-y',
+            '-loglevel',
+            'error',
+            '-protocol_whitelist',
+            'file,pipe,fd',
+            '-f',
+            'image2pipe',
+            '-framerate',
+            String(rate),
+            '-i',
+            '-',
+            '-vf',
+            `${shutter}scale=out_color_matrix=bt709:out_range=tv`,
+            ...video,
+            '-g',
+            String(job.fps),
+            '-sc_threshold',
+            '0',
+            part,
+          ]),
+        )
+        const stopAll = () => encoders.forEach((e) => e.kill())
+        signal?.addEventListener('abort', stopAll, { once: true })
+        try {
+          await Promise.all(
+            encoders.map(async (encoder, i) => {
+              await drawRange({
+                chrome,
+                url: job.renderUrl,
+                width,
+                height,
+                fps: rate,
+                from: edges[i]!,
+                to: edges[i + 1]!,
+                encoder,
+                signal,
+                onFrame,
+              })
+              await encoder.end()
+            }),
+          )
+        } catch (err) {
+          stopAll()
+          throw err
+        } finally {
+          signal?.removeEventListener('abort', stopAll)
+        }
+
+        // One mux: the pieces are concatenated by copying, and the sound goes
+        // under them in the same invocation.
+        progress({ phase: 'audio', frame: frames, frames })
+        const list = join(dir, `${name}.parts.txt`)
+        await writeFile(list, parts.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join('\n'))
+        await run(
+          'ffmpeg',
+          [
+            '-y',
+            '-loglevel',
+            'error',
+            '-protocol_whitelist',
+            'file,pipe,fd',
+            '-f',
+            'concat',
+            '-safe',
+            '0',
+            '-i',
+            list,
+            ...clips.flatMap((c) => ['-i', join(dir, c)]),
+            ...musicInputs,
+            '-filter_complex',
+            graph.filter,
+            '-map',
+            '0:v',
+            '-map',
+            '[aout]',
+            '-c:v',
+            'copy',
+            ...AUDIO_OUT,
+            '-t',
+            String(total),
+            ...FASTSTART,
+            out,
+          ],
+          signal,
+        )
+        await Promise.all([...parts, list].map((f) => rm(f, { force: true })))
+      }
+    }
+
+    try {
+      await drawPicture()
+    } catch (err) {
+      if (segments === 1 || signal?.aborted) throw err
+      segments = 1
+      done = 0
+      await drawPicture()
     }
     signal?.throwIfAborted()
 

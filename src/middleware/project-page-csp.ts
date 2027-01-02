@@ -44,7 +44,14 @@ export const APP_POLICY = [
   // policy, so framing one still gives it no origin of its own.
   "frame-src 'self' blob:",
   // Same-origin ws:// counts as 'self', so the Fun Club's rooms still connect.
-  "connect-src 'self'",
+  //
+  // blob: is needed for model textures, not for convenience. GLTFLoader pulls
+  // each image embedded in a .glb out into a blob: URL and hands it to
+  // ImageBitmapLoader, which *fetches* it — and a blob: URL is not 'self'.
+  // Without this every textured model loaded its geometry and then rendered
+  // plain white, because each texture fetch was blocked. A blob: URL is minted
+  // by this page and readable only here, so it carries nothing out.
+  "connect-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",
